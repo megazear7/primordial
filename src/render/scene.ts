@@ -47,6 +47,7 @@ interface Ripple {
 interface CreatureSnapshot {
   x: number;
   y: number;
+  tick: number;
   carryingId: number | null;
   lastWake: number;
 }
@@ -256,13 +257,15 @@ export class Scene {
           }
         }
         const moved = Math.hypot(gatherer.x - previous.x, gatherer.y - previous.y);
-        if (moved > 0.5 && rippleTime - previous.lastWake >= 0.65) {
+        const ticks = Math.max(1, state.tick - previous.tick);
+        if (moved > 0.5 * ticks && rippleTime - previous.lastWake >= 0.65) {
           wakes.push({ x: gatherer.x, y: gatherer.y, snapshot: previous });
         }
       }
-      const snapshot = previous ?? { x: gatherer.x, y: gatherer.y, carryingId: gatherer.carryingId, lastWake: rippleTime };
+      const snapshot = previous ?? { x: gatherer.x, y: gatherer.y, tick: state.tick, carryingId: gatherer.carryingId, lastWake: rippleTime };
       snapshot.x = gatherer.x;
       snapshot.y = gatherer.y;
+      snapshot.tick = state.tick;
       snapshot.carryingId = gatherer.carryingId;
       this.creatureSnapshots.set(gatherer.id, snapshot);
     }

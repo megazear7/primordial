@@ -56,6 +56,19 @@ describe('creature water ripples', () => {
     expect(setRipples.mock.lastCall?.[0][0].x).toBe(410);
   });
 
+  it('uses movement per simulation tick to identify fast wakes', () => {
+    const { internals, state, gatherer, sync } = setup();
+    sync(0);
+    state.tick += 3;
+    gatherer.x += 1.2;
+    sync(1);
+    expect(internals.ripples).toHaveLength(0);
+    state.tick += 3;
+    gatherer.x += 1.8;
+    sync(2);
+    expect(internals.ripples.map((ring) => ring.kind)).toEqual(['wake']);
+  });
+
   it('emits split and delivery rings but not rings for food dropped away from a colony', () => {
     const { internals, state, gatherer, sync } = setup();
     gatherer.carryingId = 999;
