@@ -142,7 +142,7 @@ async function boot(root: HTMLElement): Promise<void> {
     accumulator += dt;
     let steps = 0;
     while (accumulator >= step && steps < 3) {
-      stepWorld(state);
+      stepWorld(state, (x, y) => scene.recordFeed(x, y, camera, screenOf()));
       accumulator -= step;
       steps += 1;
     }

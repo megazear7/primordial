@@ -68,7 +68,7 @@ export function createWorld(overrides: Partial<SimConfig> = {}): SimState {
   return state;
 }
 
-export function stepWorld(state: SimState): void {
+export function stepWorld(state: SimState, onFeed?: (x: number, y: number) => void): void {
   state.tick += 1;
   for (const gatherer of state.gatherers) {
     if (!gatherer.alive) continue;
@@ -77,7 +77,7 @@ export function stepWorld(state: SimState): void {
 
   const index = buildIndex(state);
   integrate(state, index);
-  resolve(state, index);
+  resolve(state, index, onFeed);
   if (state.tick % MAJOR_EVERY === 0) major(state, index);
   compact(state);
 }
@@ -345,7 +345,7 @@ function integrate(state: SimState, index: Index): void {
   }
 }
 
-function resolve(state: SimState, index: Index): void {
+function resolve(state: SimState, index: Index, onFeed?: (x: number, y: number) => void): void {
   for (const gatherer of state.gatherers) {
     if (!gatherer.alive) continue;
     if (gatherer.carryingId != null) {
@@ -387,6 +387,7 @@ function resolve(state: SimState, index: Index): void {
         const drop = nearestDrop(gatherer, colony, index);
         if (distance(gatherer.x, gatherer.y, drop.x, drop.y) <= gatherer.radius + drop.radius) {
           if (nutrient.phase !== 'rotten') colony.food += nutrient.food;
+          onFeed?.(gatherer.x, gatherer.y);
           nutrient.alive = false;
           nutrient.carrierId = null;
           nutrient.reservedBy = null;

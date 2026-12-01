@@ -48,7 +48,6 @@ interface CreatureSnapshot {
   x: number;
   y: number;
   tick: number;
-  carryingId: number | null;
   lastWake: number;
 }
 
@@ -82,6 +81,7 @@ export class Scene {
   private rippleBudget = 8;
   private emissionsLeft = 0;
   private readonly ripples: Ripple[] = [];
+  private readonly feedEvents: Array<{ x: number; y: number }> = [];
   private readonly creatureSnapshots = new Map<number, CreatureSnapshot>();
   private readonly colonyIds = new Set<number>();
   private lastTick: number | null = null;
@@ -159,6 +159,7 @@ export class Scene {
     }
     if (this.rippleSettings.strength === 0) {
       this.ripples.length = 0;
+      this.feedEvents.length = 0;
       this.rippleLayer.clear();
       this.water.setRipples([]);
     }
@@ -168,6 +169,7 @@ export class Scene {
     this.waterOnly = value;
     if (value) {
       this.ripples.length = 0;
+      this.feedEvents.length = 0;
       this.water.setRipples([]);
     }
     for (const layer of [this.membraneLayer, this.bodyLayer, this.nutrientLayer, this.trails,
@@ -176,6 +178,11 @@ export class Scene {
     }
     const rim = this.world.children.find((child) => child.label === 'rim');
     if (rim) rim.visible = !value;
+  }
+
+  recordFeed(x: number, y: number, camera: Camera, screen: ScreenSize): void {
+    if (!this.waterOnly && this.rippleSettings.strength > 0 && this.feedEvents.length < this.rippleBudget
+      && inView(x, y, camera, screen, 100)) this.feedEvents.push({ x, y });
   }
 
   sync(
@@ -236,8 +243,14 @@ export class Scene {
     }
     this.colonyIds.clear();
     for (const id of nextColonies) this.colonyIds.add(id);
+    if (enabled) {
+      for (const feed of this.feedEvents) {
+        if (events.length >= this.rippleBudget) break;
+        events.push({ ...feed, born: rippleTime, radius: 14, kind: 'feed' });
+      }
+    }
+    this.feedEvents.length = 0;
     const seen = new Set<number>();
-    const nutrients = new Set(state.nutrients.map((nutrient) => nutrient.id));
     const gathererCount = state.gatherers.length;
     const start = gathererCount ? this.wakeCursor % gathererCount : 0;
     for (let offset = 0; offset < gathererCount; offset++) {
@@ -246,27 +259,16 @@ export class Scene {
       const previous = this.creatureSnapshots.get(gatherer.id);
       const visible = inView(gatherer.x, gatherer.y, camera, screen, 100);
       if (enabled && visible && previous) {
-        if (previous.carryingId !== null && gatherer.carryingId === null
-          && !nutrients.has(previous.carryingId)
-          && (state.colonies.some((colony) => colony.id === gatherer.colonyId
-            && Math.hypot(colony.x - gatherer.x, colony.y - gatherer.y) <= colony.radius + gatherer.radius + 5)
-            || state.vacuoles.some((vacuole) => vacuole.colonyId === gatherer.colonyId
-              && Math.hypot(vacuole.x - gatherer.x, vacuole.y - gatherer.y) <= vacuole.radius + gatherer.radius + 5))) {
-          if (events.length < this.rippleBudget) {
-            events.push({ x: gatherer.x, y: gatherer.y, born: rippleTime, radius: 14, kind: 'feed' });
-          }
-        }
         const moved = Math.hypot(gatherer.x - previous.x, gatherer.y - previous.y);
         const ticks = Math.max(1, state.tick - previous.tick);
         if (moved > 0.5 * ticks && rippleTime - previous.lastWake >= 0.65) {
           wakes.push({ x: gatherer.x, y: gatherer.y, snapshot: previous });
         }
       }
-      const snapshot = previous ?? { x: gatherer.x, y: gatherer.y, tick: state.tick, carryingId: gatherer.carryingId, lastWake: rippleTime };
+      const snapshot = previous ?? { x: gatherer.x, y: gatherer.y, tick: state.tick, lastWake: rippleTime };
       snapshot.x = gatherer.x;
       snapshot.y = gatherer.y;
       snapshot.tick = state.tick;
-      snapshot.carryingId = gatherer.carryingId;
       this.creatureSnapshots.set(gatherer.id, snapshot);
     }
     if (gathererCount) this.wakeCursor = (start + this.rippleBudget) % gathererCount;

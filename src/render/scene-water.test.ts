@@ -69,20 +69,30 @@ describe('creature water ripples', () => {
     expect(internals.ripples.map((ring) => ring.kind)).toEqual(['wake']);
   });
 
-  it('emits split and delivery rings but not rings for food dropped away from a colony', () => {
-    const { internals, state, gatherer, sync } = setup();
-    gatherer.carryingId = 999;
+  it('emits split and recorded delivery rings', () => {
+    const { scene, internals, state, gatherer, sync, camera } = setup();
     sync(0);
-    gatherer.carryingId = null;
+    scene.recordFeed(gatherer.x, gatherer.y, camera, { w: 1000, h: 1000 });
     state.colonies.push({ ...state.colonies[0], id: 1000, parentId: state.colonies[0].id });
     sync(0.1);
     expect(internals.ripples.map((ring) => ring.kind)).toEqual(['split', 'feed']);
-    gatherer.x = 800;
-    gatherer.carryingId = 998;
     sync(0.2);
-    gatherer.carryingId = null;
-    sync(0.3);
     expect(internals.ripples.filter((ring) => ring.kind === 'feed')).toHaveLength(1);
+  });
+
+  it('bounds and filters recorded delivery events', () => {
+    const { scene, internals, sync, camera } = setup();
+    const screen = { w: 1000, h: 1000 };
+    scene.setQuality(QUALITY_PRESETS.low);
+    scene.recordFeed(5000, 5000, camera, screen);
+    for (let i = 0; i < 10; i++) scene.recordFeed(500, 500, camera, screen);
+    sync(0);
+    expect(internals.ripples.filter((ring) => ring.kind === 'feed')).toHaveLength(4);
+    scene.recordFeed(500, 500, camera, screen);
+    scene.setWaterOnly(true);
+    scene.setWaterOnly(false);
+    sync(0.1);
+    expect(internals.ripples).toHaveLength(0);
   });
 
   it('bounds emissions per frame and active rings, and clears them when disabled', () => {
