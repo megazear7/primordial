@@ -33,10 +33,13 @@ The same build serves phones, tablets, desktops, and televisions.
 | Enter on the slide | Open the menu |
 | Arrow keys in the menu | Navigate controls; scroll the field guide |
 | Escape or Back | Return to the menu or slide |
+| Water settings sliders | Arrow keys adjust; Tab moves between controls |
 | Minimap drag or click | Jump the view |
 
 Quality is Low, Medium, or High. The first visit picks a default from screen size, pixel ratio, memory, and CPU count, and remembers a manual choice in `localStorage`. A 4K television starts on Medium so the post-process is not a full 8-megapixel shader unless you ask for High.
 The corner menu also contains live statistics and a field guide. The minimap shows colonies, their membrane territories and vacuoles, and the current viewport, but not individual gatherers or nutrients.
+
+Open **Water settings** from the menu to tune the strength, scale, and speed of each water effect. Changes apply immediately and are remembered locally where storage is available. For a TV remote without Tab, enable **TV arrow navigation**: up/down move between controls and left/right adjust sliders. Turn it off to restore normal four-arrow slider adjustment. **Restore defaults** resets all values to 1; **Copy JSON** copies the current settings (or displays them for manual copying if clipboard access is unavailable). **Water-only view** hides the simulation to make tuning easier; use **Show simulation** in settings or **Exit water-only view** beside the menu to return, even after closing the panel. Reduced-motion preferences and graphics quality still apply.
 
 ## GitHub Pages
 

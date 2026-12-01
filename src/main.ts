@@ -3,6 +3,7 @@ import './style.css';
 import { classifyLayout, defaultZoom, orientationFor, readLayoutHints } from './layout';
 import type { LayoutMode } from './layout';
 import { Camera } from './render/camera';
+import { frameTiming } from './render/frame-timing';
 import { createGuide } from './render/guide';
 import { mountHud } from './render/hud';
 import { attachInput } from './render/input';
@@ -11,6 +12,7 @@ import type { QualityName } from './render/quality';
 import { Scene } from './render/scene';
 import { createTextures } from './render/textures';
 import { WaterFilter } from './render/water';
+import { loadWaterSettings, saveWaterSettings } from './render/water-settings';
 import { listenForAppUpdate } from './pwa';
 import { createWorld, stepWorld } from './sim/world';
 
@@ -59,11 +61,14 @@ async function boot(root: HTMLElement): Promise<void> {
   root.appendChild(app.canvas);
 
   const water = new WaterFilter();
+  let waterSettings = loadWaterSettings();
   const textures = createTextures();
   const scene = new Scene(textures, water, state.config.worldWidth, state.config.worldHeight);
   scene.resizeBackground(state.config.worldWidth, state.config.worldHeight);
   scene.setQuality(QUALITY_PRESETS[quality]);
   water.applyPreset(QUALITY_PRESETS[quality], reducedMotion);
+  water.setSettings(waterSettings);
+  scene.setWaterSettings(waterSettings);
   app.stage.addChild(scene.root);
 
   const screenOf = () => ({ w: window.innerWidth, h: window.innerHeight });
@@ -73,8 +78,16 @@ async function boot(root: HTMLElement): Promise<void> {
     applyQuality(app, scene, water);
   }, () => {
     cameraTouched = true;
+  }, (next) => {
+    waterSettings = next;
+    saveWaterSettings(next);
+    water.setSettings(next);
+    scene.setWaterSettings(next);
+  }, (enabled) => {
+    scene.setWaterOnly(enabled);
   });
   hud.setQuality(quality);
+  hud.setWaterSettings(waterSettings);
   const drawGuide = createGuide(app, textures, hud.element);
 
   const input = attachInput({
@@ -110,6 +123,7 @@ async function boot(root: HTMLElement): Promise<void> {
   window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', (event) => {
     reducedMotion = event.matches;
     water.applyPreset(QUALITY_PRESETS[quality], reducedMotion);
+    water.setSettings(waterSettings);
   });
 
   frame();
@@ -121,10 +135,9 @@ async function boot(root: HTMLElement): Promise<void> {
   const step = 1 / 60;
   app.ticker.add(() => {
     const now = performance.now();
-    const dt = Math.min(0.05, (now - last) / 1000);
+    const { dt, instantFps } = frameTiming((now - last) / 1000);
     last = now;
-    const instant = dt > 0 ? 1 / dt : 60;
-    fps += (instant - fps) * 0.08;
+    fps += (instantFps - fps) * 0.08;
     input.update(dt);
     accumulator += dt;
     let steps = 0;
@@ -137,7 +150,7 @@ async function boot(root: HTMLElement): Promise<void> {
     const screen = screenOf();
     camera.setViewport(screen);
     const motion = reducedMotion ? 0.35 : 1;
-    water.time = (now / 1000) * motion;
+    water.time = now / 1000;
     water.setResolution(app.renderer.width, app.renderer.height);
     scene.sync(state, camera, now / 1000, screen, layout);
     hud.update(state, fps, layout);

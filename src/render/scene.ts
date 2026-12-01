@@ -7,6 +7,7 @@ import type { Camera, ScreenSize } from './camera';
 import type { QualityPreset } from './quality';
 import type { Textures } from './textures';
 import type { WaterFilter } from './water';
+import type { WaterSettings } from './water-settings';
 
 interface GathererView {
   body: Sprite;
@@ -31,6 +32,23 @@ interface DriftSprite {
   parallax: number;
   phase: number;
   drift: number;
+  size: number;
+  alpha: number;
+}
+
+interface Ripple {
+  x: number;
+  y: number;
+  born: number;
+  radius: number;
+  kind: 'wake' | 'split' | 'feed';
+}
+
+interface CreatureSnapshot {
+  x: number;
+  y: number;
+  carryingId: number | null;
+  lastWake: number;
 }
 
 const RADIAL = 256;
@@ -44,6 +62,7 @@ export class Scene {
   private readonly gathererLayer = new Container();
   private readonly labelLayer = new Container();
   private readonly trails = new Graphics();
+  private readonly rippleLayer = new Graphics();
   private readonly bgDebris = new Container();
   private readonly fgDebris = new Container();
   private readonly motes: DriftSprite[] = [];
@@ -58,10 +77,25 @@ export class Scene {
   private moteLimit = 100;
   private bgLimit = 16;
   private fgLimit = 6;
+  private rippleLimit = 40;
+  private rippleBudget = 8;
+  private emissionsLeft = 0;
+  private readonly ripples: Ripple[] = [];
+  private readonly creatureSnapshots = new Map<number, CreatureSnapshot>();
+  private readonly colonyIds = new Set<number>();
+  private lastTick: number | null = null;
+  private lastTime = 0;
+  private rippleTime = 0;
+  private particleTime = 0;
+  private lastParticleTime: number | null = null;
+  private wakeCursor = 0;
+  private particleSettings = { strength: 1, scale: 1, speed: 1 };
+  private rippleSettings = { strength: 1, scale: 1, speed: 1 };
+  private waterOnly = false;
 
   constructor(
     private readonly textures: Textures,
-    water: WaterFilter,
+    private readonly water: WaterFilter,
     worldWidth: number,
     worldHeight: number,
   ) {
@@ -70,6 +104,7 @@ export class Scene {
     background.height = worldHeight;
     this.world.addChild(background);
     this.world.addChild(this.bgDebris);
+    this.world.addChild(this.rippleLayer);
     this.world.addChild(this.membraneLayer);
     this.world.addChild(this.bodyLayer);
     this.world.addChild(this.nutrientLayer);
@@ -80,6 +115,7 @@ export class Scene {
     this.root.addChild(this.world);
     this.root.filters = [water.filter];
     this.trails.blendMode = 'add';
+    this.rippleLayer.blendMode = 'add';
     this.seedDrift(worldWidth, worldHeight);
     this.drawRim(worldWidth, worldHeight);
   }
@@ -95,6 +131,9 @@ export class Scene {
     this.moteLimit = preset.motes;
     this.bgLimit = preset.bgDebris;
     this.fgLimit = preset.fgDebris;
+    this.rippleLimit = preset.name === 'low' ? 16 : preset.name === 'medium' ? 40 : 64;
+    this.rippleBudget = preset.name === 'low' ? 4 : 8;
+    if (this.ripples.length > this.rippleLimit) this.ripples.splice(0, this.ripples.length - this.rippleLimit);
     this.bgBlur.strength = Math.max(1, preset.debrisBlur);
     this.fgBlur.strength = Math.max(1, preset.debrisBlur + 4);
     this.bgDebris.filters = preset.debrisBlur > 0 ? [this.bgBlur] : null;
@@ -110,6 +149,34 @@ export class Scene {
     });
   }
 
+  setWaterSettings(settings: WaterSettings): void {
+    this.particleSettings = { ...settings.particles };
+    this.rippleSettings = { ...settings.ripples };
+    for (const item of [...this.motes, ...this.bgBits, ...this.fgBits]) {
+      item.sprite.alpha = item.alpha * this.particleSettings.strength;
+      item.sprite.scale.set(item.size * this.particleSettings.scale / RADIAL);
+    }
+    if (this.rippleSettings.strength === 0) {
+      this.ripples.length = 0;
+      this.rippleLayer.clear();
+      this.water.setRipples([]);
+    }
+  }
+
+  setWaterOnly(value: boolean): void {
+    this.waterOnly = value;
+    if (value) {
+      this.ripples.length = 0;
+      this.water.setRipples([]);
+    }
+    for (const layer of [this.membraneLayer, this.bodyLayer, this.nutrientLayer, this.trails,
+      this.gathererLayer, this.labelLayer, this.rippleLayer]) {
+      layer.visible = !value;
+    }
+    const rim = this.world.children.find((child) => child.label === 'rim');
+    if (rim) rim.visible = !value;
+  }
+
   sync(
     state: SimState,
     camera: Camera,
@@ -118,9 +185,14 @@ export class Scene {
     layout: LayoutMode,
   ): void {
     camera.applyTo(this.world, screen);
-    this.placeDrift(this.motes, this.moteLimit, camera, time);
-    this.placeDrift(this.bgBits, this.bgLimit, camera, time);
-    this.placeDrift(this.fgBits, this.fgLimit, camera, time);
+    if (this.lastParticleTime !== null) {
+      this.particleTime += Math.max(0, time - this.lastParticleTime) * this.particleSettings.speed * this.water.motionScale;
+    }
+    this.lastParticleTime = time;
+    this.placeDrift(this.motes, this.moteLimit, camera, this.particleTime);
+    this.placeDrift(this.bgBits, this.bgLimit, camera, this.particleTime);
+    this.placeDrift(this.fgBits, this.fgLimit, camera, this.particleTime);
+    this.syncRipples(state, time, camera, screen);
 
     const counts = new Map<number, number>();
     for (const gatherer of state.gatherers) {
@@ -133,6 +205,117 @@ export class Scene {
     this.syncVacuoles(state, time);
     this.syncNutrients(state, time, max, camera, screen);
     this.syncGatherers(state, time, camera, screen);
+  }
+
+  private syncRipples(state: SimState, time: number, camera: Camera, screen: ScreenSize): void {
+    this.emissionsLeft = this.rippleBudget;
+    if ((this.lastTick !== null && state.tick < this.lastTick) || time < this.lastTime) {
+      this.creatureSnapshots.clear();
+      this.colonyIds.clear();
+      this.ripples.length = 0;
+      this.lastTick = null;
+      this.rippleTime = 0;
+      this.wakeCursor = 0;
+    }
+    const initialized = this.lastTick !== null;
+    if (initialized) this.rippleTime += (time - this.lastTime) * this.rippleSettings.speed * this.water.motionScale;
+    const rippleTime = this.rippleTime;
+    const enabled = !this.waterOnly && this.rippleSettings.strength > 0;
+    const events: Ripple[] = [];
+    const wakes: Array<{ x: number; y: number; snapshot: CreatureSnapshot }> = [];
+    const nextColonies = new Set<number>();
+    for (const colony of state.colonies) {
+      nextColonies.add(colony.id);
+      if (enabled && initialized && !this.colonyIds.has(colony.id) && colony.parentId !== null
+        && inView(colony.x, colony.y, camera, screen, 150)) {
+        if (events.length < this.rippleBudget) {
+          events.push({ x: colony.x, y: colony.y, born: rippleTime, radius: 28, kind: 'split' });
+        }
+      }
+    }
+    this.colonyIds.clear();
+    for (const id of nextColonies) this.colonyIds.add(id);
+    const seen = new Set<number>();
+    const nutrients = new Set(state.nutrients.map((nutrient) => nutrient.id));
+    const gathererCount = state.gatherers.length;
+    const start = gathererCount ? this.wakeCursor % gathererCount : 0;
+    for (let offset = 0; offset < gathererCount; offset++) {
+      const gatherer = state.gatherers[(start + offset) % gathererCount];
+      seen.add(gatherer.id);
+      const previous = this.creatureSnapshots.get(gatherer.id);
+      const visible = inView(gatherer.x, gatherer.y, camera, screen, 100);
+      if (enabled && visible && previous) {
+        if (previous.carryingId !== null && gatherer.carryingId === null
+          && !nutrients.has(previous.carryingId)
+          && (state.colonies.some((colony) => colony.id === gatherer.colonyId
+            && Math.hypot(colony.x - gatherer.x, colony.y - gatherer.y) <= colony.radius + gatherer.radius + 5)
+            || state.vacuoles.some((vacuole) => vacuole.colonyId === gatherer.colonyId
+              && Math.hypot(vacuole.x - gatherer.x, vacuole.y - gatherer.y) <= vacuole.radius + gatherer.radius + 5))) {
+          if (events.length < this.rippleBudget) {
+            events.push({ x: gatherer.x, y: gatherer.y, born: rippleTime, radius: 14, kind: 'feed' });
+          }
+        }
+        const moved = Math.hypot(gatherer.x - previous.x, gatherer.y - previous.y);
+        if (moved > 0.5 && rippleTime - previous.lastWake >= 0.65) {
+          wakes.push({ x: gatherer.x, y: gatherer.y, snapshot: previous });
+        }
+      }
+      const snapshot = previous ?? { x: gatherer.x, y: gatherer.y, carryingId: gatherer.carryingId, lastWake: rippleTime };
+      snapshot.x = gatherer.x;
+      snapshot.y = gatherer.y;
+      snapshot.carryingId = gatherer.carryingId;
+      this.creatureSnapshots.set(gatherer.id, snapshot);
+    }
+    if (gathererCount) this.wakeCursor = (start + this.rippleBudget) % gathererCount;
+    const initialEvents = wakes.length ? Math.ceil(this.rippleBudget / 2) : this.rippleBudget;
+    let eventIndex = 0;
+    const emitEvent = () => {
+      const event = events[eventIndex++];
+      this.addRipple(event.x, event.y, event.born, event.radius, event.kind);
+    };
+    while (eventIndex < events.length && eventIndex < initialEvents) emitEvent();
+    for (const wake of wakes) {
+      if (!this.addRipple(wake.x, wake.y, rippleTime, 8, 'wake')) break;
+      wake.snapshot.lastWake = rippleTime;
+    }
+    while (eventIndex < events.length && this.emissionsLeft > 0) emitEvent();
+    for (const id of this.creatureSnapshots.keys()) {
+      if (!seen.has(id)) this.creatureSnapshots.delete(id);
+    }
+    this.lastTick = state.tick;
+    this.lastTime = time;
+
+    this.rippleLayer.clear();
+    const shaderRings: Array<{ x: number; y: number; radius: number; strength: number }> = [];
+    for (let i = this.ripples.length - 1; i >= 0; i--) {
+      const ring = this.ripples[i];
+      const age = rippleTime - ring.born;
+      if (age >= 1.8 || age < 0) {
+        this.ripples.splice(i, 1);
+        continue;
+      }
+      const fade = (1 - age / 1.8) * this.rippleSettings.strength * this.water.motionScale;
+      const radius = (ring.radius + age * (ring.kind === 'split' ? 46 : 25)) * this.rippleSettings.scale;
+      if (enabled && shaderRings.length < 8 && inView(ring.x, ring.y, camera, screen, radius + 16)) {
+        shaderRings.push({
+          x: (ring.x - camera.x) * camera.zoom + screen.w / 2,
+          y: (ring.y - camera.y) * camera.zoom + screen.h / 2,
+          radius: radius * camera.zoom,
+          strength: fade,
+        });
+      }
+      this.rippleLayer.circle(ring.x, ring.y, radius);
+      this.rippleLayer.stroke({ width: 1.5 * this.rippleSettings.scale, color: 0xb9fff0, alpha: 0.2 * fade });
+    }
+    this.water.setRipples(shaderRings);
+  }
+
+  private addRipple(x: number, y: number, born: number, radius: number, kind: Ripple['kind']): boolean {
+    if (this.emissionsLeft <= 0) return false;
+    this.emissionsLeft--;
+    if (this.ripples.length >= this.rippleLimit) this.ripples.shift();
+    this.ripples.push({ x, y, born, radius, kind });
+    return true;
   }
 
   private syncColonies(
@@ -374,9 +557,9 @@ export class Scene {
       this.motes.push(this.makeDrift(this.bgDebris, worldWidth, worldHeight, 0.62, 3 + (i % 5), 0.15 + (i % 7) * 0.03));
     }
     for (let i = 0; i < 26; i++) {
-      this.bgBits.push(this.makeDrift(this.bgDebris, worldWidth, worldHeight, 0.42, 70 + (i % 6) * 28, 0.08));
+      this.bgBits.push(this.makeDrift(this.bgDebris, worldWidth, worldHeight, 0.42, 2 + (i % 3), 0.08));
     }
-    for (let i = 0; i < 10; i++) this.fgBits.push(this.makeDrift(this.fgDebris, worldWidth, worldHeight, 1.18, 90 + i * 14, 0.055));
+    for (let i = 0; i < 10; i++) this.fgBits.push(this.makeDrift(this.fgDebris, worldWidth, worldHeight, 1.18, 7 + i % 5, 0.12));
   }
 
   private makeDrift(
@@ -401,7 +584,9 @@ export class Scene {
       y: hashUnit(size * 13 + layer.children.length) * worldHeight,
       parallax,
       phase: unit * Math.PI * 2,
-      drift: 0.15 + unit * 0.4,
+      drift: (0.15 + unit * 0.4) * parallax,
+      size,
+      alpha,
     };
   }
 
@@ -425,6 +610,7 @@ export class Scene {
     if (rim) rim.destroy();
     const graphic = new Graphics();
     graphic.label = 'rim';
+    graphic.visible = !this.waterOnly;
     graphic.rect(18, 18, worldWidth - 36, worldHeight - 36);
     graphic.stroke({ width: 10, color: 0xb7fff0, alpha: 0.16 });
     graphic.rect(34, 34, worldWidth - 68, worldHeight - 68);

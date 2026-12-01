@@ -1,12 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createWorld } from '../sim/world';
 import { Camera } from './camera';
-import { drawMinimap } from './hud';
+import { drawMinimap, sliderUsesNativeArrow } from './hud';
 import { nutrientTint } from './scene';
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('visual indicators', () => {
+  it('preserves normal slider arrows unless TV navigation is enabled', () => {
+    expect(sliderUsesNativeArrow(0, -1, false)).toBe(true);
+    expect(sliderUsesNativeArrow(0, 1, false)).toBe(true);
+    expect(sliderUsesNativeArrow(0, 1, true)).toBe(false);
+    expect(sliderUsesNativeArrow(1, 0, true)).toBe(true);
+    expect(sliderUsesNativeArrow(-1, 0, true)).toBe(true);
+  });
   it('uses red for all ripe nutrients and a distinct brown for rotten ones', () => {
     expect(nutrientTint('ripe')).toBe(0xff493c);
     expect(nutrientTint('rotten')).toBe(0x88503a);
