@@ -79,6 +79,28 @@ describe('primordial simulation', () => {
     expect(state.nutrients.some((item) => item.id === nutrient.id)).toBe(false);
   });
 
+  it('reports a pickup and delivery occurring in the same tick', () => {
+    const state = smallWorld(11);
+    const colony = state.colonies[0];
+    const gatherer = state.gatherers.find((item) => item.colonyId === colony.id)!;
+    const nutrient = state.nutrients[0];
+    state.gatherers = [gatherer];
+    state.nutrients = [nutrient];
+    state.vacuoles = [];
+    gatherer.x = nutrient.x = colony.x;
+    gatherer.y = nutrient.y = colony.y;
+    gatherer.vx = gatherer.vy = nutrient.vx = nutrient.vy = 0;
+    nutrient.phase = 'ripe';
+    nutrient.carrierId = nutrient.reservedBy = null;
+    gatherer.carryingId = null;
+    gatherer.task = { type: 'seek', nutrientId: nutrient.id };
+    const feeds: Array<{ x: number; y: number }> = [];
+    stepWorld(state, (x, y) => feeds.push({ x, y }));
+    expect(feeds).toEqual([{ x: gatherer.x, y: gatherer.y }]);
+    expect(gatherer.carryingId).toBeNull();
+    expect(state.nutrients).toHaveLength(0);
+  });
+
   it('spends colony food to birth another gatherer', () => {
     const state = smallWorld(5);
     const colony = state.colonies[0];

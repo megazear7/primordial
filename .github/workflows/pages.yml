@@ -3,48 +3,163 @@ name: Deploy GitHub Pages
 on:
   push:
     branches: [main]
+  pull_request_target:
+    types: [opened, synchronize, reopened, closed, edited]
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
-  cancel-in-progress: true
+  group: >-
+    ${{ ((github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.id != github.event.repository.id) ||
+         (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'))
+        && format('pages-ineligible-{0}', github.run_id) || 'pages' }}
+  cancel-in-progress: false
 
 jobs:
-  build:
+  inventory:
+    if: >-
+      (github.event_name == 'pull_request_target' || github.ref == 'refs/heads/main') &&
+      (github.event_name != 'pull_request_target' ||
+       github.event.pull_request.head.repo.id == github.event.repository.id)
+    runs-on: ubuntu-latest
+    outputs:
+      previews: ${{ steps.prs.outputs.result }}
+      count: ${{ steps.prs.outputs.count }}
+    steps:
+      - name: Find open same-repository PRs
+        id: prs
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const pulls = await github.paginate(github.rest.pulls.list, {
+              ...context.repo, state: 'open', per_page: 100
+            });
+            const previews = pulls
+              .filter(pr => pr.head.repo && pr.head.repo.id === context.payload.repository.id)
+              .map(pr => ({ number: pr.number, sha: pr.head.sha }));
+            core.setOutput('count', String(previews.length));
+            return previews;
+
+  production:
+    needs: inventory
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - name: Install
-        run: npm ci
-      - name: Test
-        run: npm test
-      - name: Build
-        run: npm run build
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
         env:
           BASE_PATH: /primordial/
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-artifact@v4
         with:
-          path: dist
+          name: production
+          path: dist/
+          if-no-files-found: error
+
+  preview:
+    needs: inventory
+    if: needs.inventory.outputs.count != '0'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        pr: ${{ fromJSON(needs.inventory.outputs.previews) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Apply PR to current main
+        env:
+          PR_SHA: ${{ matrix.pr.sha }}
+        run: git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com merge --no-commit --no-ff "$PR_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+        env:
+          BASE_PATH: /primordial/pr-preview/pr-${{ matrix.pr.number }}/
+          VITE_PREVIEW: 'true'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-${{ matrix.pr.number }}
+          path: dist/
+          if-no-files-found: error
 
   deploy:
-    needs: build
+    needs: [inventory, production, preview]
+    if: >-
+      always() && needs.inventory.result == 'success' &&
+      needs.production.result == 'success' &&
+      (needs.preview.result == 'success' || needs.preview.result == 'skipped')
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: production
+          path: site
+      - uses: actions/download-artifact@v4
+        if: needs.inventory.outputs.count != '0'
+        with:
+          pattern: preview-*
+          path: previews
+      - name: Assemble Pages artifact
+        if: needs.inventory.outputs.count != '0'
+        run: |
+          mkdir -p site/pr-preview
+          for preview in previews/preview-*; do
+            number="${preview#previews/preview-}"
+            mv "$preview" "site/pr-preview/pr-$number"
+          done
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+  comment:
+    needs: [inventory, deploy]
+    if: needs.deploy.result == 'success' && needs.inventory.outputs.count != '0'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/github-script@v7
+        env:
+          PREVIEWS: ${{ needs.inventory.outputs.previews }}
+        with:
+          script: |
+            const marker = '<!-- primordial-pr-preview -->';
+            for (const preview of JSON.parse(process.env.PREVIEWS)) {
+              const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: preview.number });
+              if (pr.state !== 'open' || pr.head.sha !== preview.sha ||
+                  !pr.head.repo || pr.head.repo.id !== context.payload.repository.id) continue;
+              const body = `${marker}\nPreview: https://${context.repo.owner}.github.io/${context.repo.repo}/pr-preview/pr-${preview.number}/\n\nBuilt from ${preview.sha}.`;
+              const comments = await github.paginate(github.rest.issues.listComments, {
+                ...context.repo, issue_number: preview.number, per_page: 100
+              });
+              const previous = comments.find(comment => comment.user.login === 'github-actions[bot]' && comment.body.includes(marker));
+              if (previous) {
+                await github.rest.issues.updateComment({ ...context.repo, comment_id: previous.id, body });
+              } else {
+                await github.rest.issues.createComment({ ...context.repo, issue_number: preview.number, body });
+              }
+            }

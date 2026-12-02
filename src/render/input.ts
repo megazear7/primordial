@@ -87,7 +87,7 @@ export function attachInput(options: InputOptions): InputController {
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (isEditable(event.target)) return;
+    if (isEditable(event.target) && !(event.target instanceof HTMLInputElement && event.target.type === 'range' && options.isMenuFocused())) return;
     const zoom = zoomDirection(event);
     const arrow = arrowDirection(event);
     const menu = options.isMenuFocused();

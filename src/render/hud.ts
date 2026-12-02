@@ -2,11 +2,14 @@ import type { LayoutMode, Orientation } from '../layout';
 import type { Camera, ScreenSize } from './camera';
 import type { QualityName } from './quality';
 import type { SimState } from '../sim/types';
+import { WATER_EFFECTS, WATER_PARAMETERS, defaultWaterSettings, normalizeWaterSettings } from './water-settings';
+import type { WaterEffect, WaterParameter, WaterSettings } from './water-settings';
 
 export interface Hud {
   element: HTMLElement;
   setLayout(layout: LayoutMode): void;
   setQuality(quality: QualityName, quiet?: boolean): void;
+  setWaterSettings(settings: WaterSettings): void;
   update(state: SimState, fps: number, layout: LayoutMode): void;
   drawMap(state: SimState, camera: Camera, screen: ScreenSize): void;
   isMenuFocused(): boolean;
@@ -26,6 +29,8 @@ export function mountHud(
   getScreen: () => ScreenSize,
   onQuality: (quality: QualityName) => void,
   onUser: () => void,
+  onWaterSettings: (settings: WaterSettings) => void,
+  onWaterOnly: (enabled: boolean) => void,
 ): Hud {
   const element = document.createElement('div');
   element.className = 'hud';
@@ -47,6 +52,7 @@ export function mountHud(
               </div>
             </div>
             <button type="button" class="guide-open">Field guide</button>
+            <button type="button" class="water-open">Water settings</button>
           </div>
           <div class="guide-page" hidden>
             <button type="button" class="guide-back">← Menu</button>
@@ -63,7 +69,32 @@ export function mountHud(
               <article><div class="placeholder">Coming soon</div><div><h3>Predator</h3><p>A future threat to colonies; not yet in the simulation.</p></div></article>
             </div>
           </div>
+          <div class="water-page" hidden>
+            <button type="button" class="water-back">← Menu</button>
+            <h2>Water settings</h2>
+            <p class="water-hint" id="water-keyboard-hint">Sliders use arrow keys to adjust. For remotes without Tab, turn on TV arrow navigation: up/down move between controls, left/right adjust sliders.</p>
+            <button type="button" class="water-only-toggle" aria-pressed="false">Water-only view</button>
+            <button type="button" class="water-navigation" aria-pressed="false" aria-describedby="water-keyboard-hint">TV arrow navigation: off</button>
+            <div class="water-controls">
+              ${WATER_EFFECTS.map((effect) => `
+                <fieldset><legend>${effect[0].toUpperCase() + effect.slice(1)}</legend>
+                  ${(Object.keys(WATER_PARAMETERS) as WaterParameter[]).map((parameter) => {
+                    const { min, max, step } = WATER_PARAMETERS[parameter];
+                    return `<label><span>${parameter[0].toUpperCase() + parameter.slice(1)}</span>
+                      <input type="range" min="${min}" max="${max}" step="${step}" value="1" data-effect="${effect}" data-parameter="${parameter}" aria-label="${effect} ${parameter}" aria-describedby="water-keyboard-hint">
+                      <output>1.00</output></label>`;
+                  }).join('')}
+                </fieldset>`).join('')}
+            </div>
+            <div class="water-actions">
+              <button type="button" class="water-reset">Restore defaults</button>
+              <button type="button" class="water-copy">Copy JSON</button>
+            </div>
+            <p class="water-status" role="status" aria-live="polite"></p>
+            <pre class="water-json" hidden></pre>
+          </div>
         </section>
+        <button type="button" class="water-exit" hidden>Exit water-only view</button>
         </div>
     </div>
     <div class="bottom">
@@ -85,11 +116,85 @@ export function mountHud(
   const guideOpen = element.querySelector<HTMLButtonElement>('.guide-open')!;
   const guideBack = element.querySelector<HTMLButtonElement>('.guide-back')!;
   const guideList = element.querySelector<HTMLElement>('.guide-list')!;
+  const waterPage = element.querySelector<HTMLElement>('.water-page')!;
+  const waterOpen = element.querySelector<HTMLButtonElement>('.water-open')!;
+  const waterBack = element.querySelector<HTMLButtonElement>('.water-back')!;
+  const waterOnlyToggle = element.querySelector<HTMLButtonElement>('.water-only-toggle')!;
+  const waterNavigation = element.querySelector<HTMLButtonElement>('.water-navigation')!;
+  const waterExit = element.querySelector<HTMLButtonElement>('.water-exit')!;
+  const waterReset = element.querySelector<HTMLButtonElement>('.water-reset')!;
+  const waterCopy = element.querySelector<HTMLButtonElement>('.water-copy')!;
+  const waterStatus = element.querySelector<HTMLElement>('.water-status')!;
+  const waterJson = element.querySelector<HTMLElement>('.water-json')!;
+  const sliders = [...element.querySelectorAll<HTMLInputElement>('.water-controls input')];
   const frame = element.querySelector<HTMLElement>('#minimap-frame')!;
   const map = element.querySelector<HTMLCanvasElement>('#minimap')!;
   let statsText = '';
   let hintText = '';
   let dragging = false;
+  let waterSettings = defaultWaterSettings();
+  let waterOnly = false;
+  let tvArrowNavigation = false;
+
+  const displayWaterSettings = (next: WaterSettings) => {
+    waterSettings = normalizeWaterSettings(next);
+    for (const slider of sliders) {
+      const effect = slider.dataset.effect as WaterEffect;
+      const parameter = slider.dataset.parameter as WaterParameter;
+      const value = waterSettings[effect][parameter];
+      slider.value = String(value);
+      slider.parentElement!.querySelector('output')!.textContent = value.toFixed(2);
+    }
+  };
+  const publishWaterSettings = () => {
+    waterJson.hidden = true;
+    waterStatus.textContent = '';
+    onWaterSettings(normalizeWaterSettings(waterSettings));
+  };
+  for (const slider of sliders) {
+    slider.addEventListener('input', () => {
+      const effect = slider.dataset.effect as WaterEffect;
+      const parameter = slider.dataset.parameter as WaterParameter;
+      waterSettings[effect][parameter] = slider.valueAsNumber;
+      displayWaterSettings(waterSettings);
+      publishWaterSettings();
+    });
+  }
+  const setWaterOnly = (enabled: boolean) => {
+    waterOnly = enabled;
+    waterOnlyToggle.setAttribute('aria-pressed', String(enabled));
+    waterOnlyToggle.textContent = enabled ? 'Show simulation' : 'Water-only view';
+    waterExit.hidden = !enabled;
+    frame.hidden = enabled;
+    onWaterOnly(enabled);
+  };
+  waterOnlyToggle.addEventListener('click', () => setWaterOnly(!waterOnly));
+  waterNavigation.addEventListener('click', () => {
+    tvArrowNavigation = !tvArrowNavigation;
+    waterNavigation.setAttribute('aria-pressed', String(tvArrowNavigation));
+    waterNavigation.textContent = `TV arrow navigation: ${tvArrowNavigation ? 'on' : 'off'}`;
+  });
+  waterExit.addEventListener('click', () => {
+    setWaterOnly(false);
+    if (panel.hidden) toggle.focus({ preventScroll: true });
+  });
+  waterReset.addEventListener('click', () => {
+    displayWaterSettings(defaultWaterSettings());
+    publishWaterSettings();
+    waterStatus.textContent = 'Water settings restored to defaults.';
+  });
+  waterCopy.addEventListener('click', async () => {
+    const json = JSON.stringify(waterSettings, null, 2);
+    try {
+      await navigator.clipboard.writeText(json);
+      waterJson.hidden = true;
+      waterStatus.textContent = 'Water settings copied.';
+    } catch {
+      waterJson.textContent = json;
+      waterJson.hidden = false;
+      waterStatus.textContent = 'Clipboard unavailable. Select and copy the JSON below.';
+    }
+  });
 
   const applyChecked = (quality: QualityName) => {
     for (const button of buttons) {
@@ -114,6 +219,7 @@ export function mountHud(
     toggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
     if (!open) {
       guide.hidden = true;
+      waterPage.hidden = true;
       settings.hidden = false;
     }
   };
@@ -128,6 +234,16 @@ export function mountHud(
     guide.hidden = true;
     settings.hidden = false;
     guideOpen.focus({ preventScroll: true });
+  });
+  waterOpen.addEventListener('click', () => {
+    settings.hidden = true;
+    waterPage.hidden = false;
+    waterBack.focus();
+  });
+  waterBack.addEventListener('click', () => {
+    waterPage.hidden = true;
+    settings.hidden = false;
+    waterOpen.focus({ preventScroll: true });
   });
 
   const panMap = (clientX: number, clientY: number) => {
@@ -167,6 +283,9 @@ export function mountHud(
     setQuality(quality) {
       applyChecked(quality);
     },
+    setWaterSettings(next) {
+      displayWaterSettings(next);
+    },
     update(state, fps, layout) {
       const seconds = Math.floor(state.tick / 60);
       const clock = `${Math.floor(seconds / 60)}:${(seconds % 60).toString().padStart(2, '0')}`;
@@ -200,12 +319,23 @@ export function mountHud(
     closeMenu() {
       if (!guide.hidden) {
         guideBack.click();
+      } else if (!waterPage.hidden) {
+        waterBack.click();
       } else {
         setOpen(false);
         canvas.focus({ preventScroll: true });
       }
     },
     moveMenu(dx, dy) {
+      if (!panel.hidden && !waterPage.hidden) {
+        const controls: HTMLElement[] = [waterBack, waterOnlyToggle, waterNavigation, ...sliders, waterReset, waterCopy];
+        const index = controls.indexOf(document.activeElement as HTMLElement);
+        if (index >= 0 && sliders.includes(controls[index] as HTMLInputElement) && sliderUsesNativeArrow(dx, dy, tvArrowNavigation)) return false;
+        if (dy !== 0 && index >= 0) controls[Math.max(0, Math.min(controls.length - 1, index + dy))].focus();
+        else if (document.activeElement === toggle && dy > 0) waterBack.focus();
+        else if (document.activeElement === waterExit && dy < 0) waterCopy.focus();
+        return true;
+      }
       const index = buttons.findIndex((button) => button === document.activeElement);
       if (index >= 0 && dx !== 0) {
         const next = buttons[Math.max(0, Math.min(buttons.length - 1, index + dx))];
@@ -222,12 +352,14 @@ export function mountHud(
         return false;
       }
       if (panel.hidden) {
-        if (dy > 0) frame.focus({ preventScroll: true });
+        if (document.activeElement === toggle && dy > 0) (waterOnly ? waterExit : frame).focus({ preventScroll: true });
+        else if (document.activeElement === waterExit && dy < 0) toggle.focus({ preventScroll: true });
       } else if (!guide.hidden) {
         if (document.activeElement === guideBack && dy > 0) guideList.focus({ preventScroll: true });
       } else if (document.activeElement === toggle && dy > 0) checkedButton().focus({ preventScroll: true });
       else if (index >= 0) (dy > 0 ? guideOpen : toggle).focus({ preventScroll: true });
-      else if (document.activeElement === guideOpen && dy < 0) checkedButton().focus({ preventScroll: true });
+      else if (document.activeElement === guideOpen) (dy < 0 ? checkedButton() : waterOpen).focus({ preventScroll: true });
+      else if (document.activeElement === waterOpen && dy < 0) guideOpen.focus({ preventScroll: true });
       return true;
     },
     isGuideOpen() {
@@ -302,3 +434,7 @@ export function drawMinimap(canvas: HTMLCanvasElement, state: SimState, camera: 
 }
 
 export type { Orientation };
+
+export function sliderUsesNativeArrow(dx: number, dy: number, tvArrowNavigation: boolean): boolean {
+  return dx !== 0 || (dy !== 0 && !tvArrowNavigation);
+}

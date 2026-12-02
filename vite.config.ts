@@ -3,11 +3,13 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 // GitHub Pages uses /primordial/. A future custom domain sets BASE_PATH=/ (or leaves it unset).
 const base = process.env.BASE_PATH || '/';
+const preview = process.env.VITE_PREVIEW === 'true';
 
 export default defineConfig({
   base,
   plugins: [
     VitePWA({
+      disable: preview,
       registerType: 'prompt',
       injectRegister: false,
       manifest: {
@@ -52,13 +54,14 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
         navigateFallback: 'index.html',
+        navigateFallbackDenylist: [new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}pr-preview(?:/|$)`)],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
       },
     }),
   ],
   build: {
-    target: 'es2022',
+    target: 'es2020',
     sourcemap: false,
     chunkSizeWarningLimit: 800,
   },

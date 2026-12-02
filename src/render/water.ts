@@ -1,5 +1,6 @@
 import { Filter, GlProgram, UniformGroup } from 'pixi.js';
 import type { QualityPreset } from './quality';
+import type { WaterSettings } from './water-settings';
 
 const VERTEX = `
 in vec2 aPosition;
@@ -32,15 +33,43 @@ out vec4 finalColor;
 
 uniform sampler2D uTexture;
 uniform vec4 uInputClamp;
+uniform vec4 uInputSize;
+uniform vec4 uOutputFrame;
 uniform vec2 uResolution;
-uniform vec2 uTexel;
 
 uniform float uTime;
+uniform vec4 uEffectTime;
+uniform float uSheenTime;
 uniform float uRipple;
 uniform float uCaustic;
 uniform float uAberration;
 uniform float uBloom;
 uniform float uGrain;
+uniform vec3 uFlow;
+uniform vec3 uCaustics;
+uniform vec3 uShafts;
+uniform vec3 uMurk;
+uniform vec3 uSheen;
+uniform float uLowQuality;
+uniform float uHighQuality;
+uniform vec4 uRings[8];
+
+float hash21(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float noise2(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+             mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+float caustics(vec2 p) {
+  float n = noise2(p);
+  return pow(1.0 - smoothstep(0.02, 0.16, abs(n - 0.52)), 2.0);
+}
 
 vec3 tap(vec2 uv) {
   return texture(uTexture, clamp(uv, uInputClamp.xy, uInputClamp.zw)).rgb;
@@ -48,19 +77,42 @@ vec3 tap(vec2 uv) {
 
 void main(void) {
   vec2 uv = vTextureCoord;
-  vec2 px = uv * uResolution;
+  // Pixi's input is a pooled texture; its UVs cover only the padded filter frame.
+  vec2 px = uv * uInputSize.xy + uOutputFrame.xy;
+  vec2 screenUv = px / uResolution;
+  vec2 texel = uInputSize.zw;
   float t = uTime;
   float aspect = uResolution.x / max(uResolution.y, 1.0);
 
-  float w1 = sin(px.x * 0.015 + t * 1.05) * sin(px.y * 0.012 - t * 0.78);
-  float w2 = sin((px.x * 0.65 + px.y) * 0.01 + t * 0.57);
-  float w3 = sin(length(px - uResolution * 0.5) * 0.018 - t * 0.72);
-  vec2 disp = vec2(w1 + w2 * 0.4, w2 * 0.85 + w3 * 0.45) * uRipple * uTexel;
+  vec2 flowPos = px * (0.008 / uFlow.y);
+  float flowTime = uEffectTime.x;
+  vec2 flow = vec2(
+    noise2(flowPos + vec2(flowTime * 0.13, -flowTime * 0.08)),
+    noise2(flowPos * 1.41 + vec2(-flowTime * 0.09, flowTime * 0.11) + 17.0)
+  ) - 0.5;
+  if (uLowQuality < 0.5) {
+    flow += (vec2(
+      noise2(flowPos * 2.3 + vec2(-flowTime * 0.07, flowTime * 0.16)),
+      noise2(flowPos * 1.9 + vec2(flowTime * 0.1, flowTime * 0.06) + 31.0)
+    ) - 0.5) * 0.45;
+  }
+  vec2 disp = flow * 2.0 * uRipple * uFlow.x * texel;
+  for (int i = 0; i < 8; i++) {
+    if (uLowQuality > 0.5 && i >= 4) break;
+    vec4 ripple = uRings[i];
+    if (ripple.w <= 0.0) continue;
+    vec2 delta = px - ripple.xy;
+    float distanceToCenter = length(delta);
+    float edge = (distanceToCenter - ripple.z) / 8.0;
+    float envelope = max(0.0, 1.0 - abs(edge) * 0.5);
+    disp += delta / max(distanceToCenter, 1.0) * sin(edge * 2.0)
+      * envelope * ripple.w * 3.0 * texel;
+  }
 
-  vec2 fromCenter = uv - 0.5;
+  vec2 fromCenter = screenUv - 0.5;
   fromCenter.x *= aspect;
   float radial = length(fromCenter);
-  vec2 chroma = fromCenter * uAberration * (0.35 + radial);
+  vec2 chroma = fromCenter * uAberration * (0.35 + radial) * uResolution * texel;
 
   vec3 scene = vec3(
     tap(uv + disp + chroma).r,
@@ -70,36 +122,52 @@ void main(void) {
 
   vec3 bloom = vec3(0.0);
   if (uBloom > 0.001) {
-    vec2 o1 = uTexel * 5.0;
-    vec2 o2 = uTexel * 12.0;
+    vec2 o1 = texel * 5.0;
+    vec2 o2 = texel * 12.0;
     bloom += tap(uv + disp + vec2(o1.x, 0.0));
     bloom += tap(uv + disp - vec2(o1.x, 0.0));
     bloom += tap(uv + disp + vec2(0.0, o1.y));
     bloom += tap(uv + disp - vec2(0.0, o1.y));
-    bloom += tap(uv + disp + o2);
-    bloom += tap(uv + disp - o2);
-    bloom += tap(uv + disp + vec2(o2.x, -o2.y));
-    bloom += tap(uv + disp + vec2(-o2.x, o2.y));
-    bloom *= 0.125;
+    if (uHighQuality > 0.5) {
+      bloom += tap(uv + disp + o2);
+      bloom += tap(uv + disp - o2);
+      bloom += tap(uv + disp + vec2(o2.x, -o2.y));
+      bloom += tap(uv + disp + vec2(-o2.x, o2.y));
+      bloom *= 0.125;
+    } else {
+      bloom *= 0.25;
+    }
     float luma = dot(bloom, vec3(0.22, 0.68, 0.1));
     bloom *= smoothstep(0.42, 0.92, luma);
   }
 
-  vec2 cuv = px * 0.007;
-  float a = sin(cuv.x * 1.6 + t * 0.42) + sin(cuv.y * 1.35 - t * 0.31);
-  float b = sin((cuv.x + cuv.y) * 1.15 + t * 0.24);
-  float caustic = smoothstep(0.55, 1.35, a * 0.55 + b);
-  caustic *= caustic;
-  vec3 causticLight = vec3(0.55, 0.9, 0.84) * caustic * uCaustic * 0.55;
+  vec2 cuv = px * (0.008 / uCaustics.y);
+  float ct = uEffectTime.y;
+  float caustic = caustics(cuv + vec2(ct * 0.06, -ct * 0.04));
+  if (uLowQuality < 0.5) {
+    caustic += caustics(cuv * 0.73 + vec2(-ct * 0.035, ct * 0.05) + 23.0) * 0.65;
+  }
+  float depth = clamp(px.y / max(uResolution.y, 1.0), 0.0, 1.0);
+  caustic *= mix(1.0, 0.3, depth);
+  vec3 causticLight = vec3(0.55, 0.9, 0.84) * caustic * uCaustic * uCaustics.x * 0.35;
 
-  float shaft = smoothstep(0.62, 1.0, sin(px.x * 0.0036 + px.y * 0.0016 + t * 0.12));
-  shaft *= smoothstep(0.45, 1.0, sin(px.x * 0.0024 - t * 0.05 + 1.7));
+  float shaft = 0.0;
+  if (uLowQuality < 0.5) {
+    vec2 sp = px * (0.0025 / uShafts.y);
+    shaft = smoothstep(0.48, 0.8, noise2(vec2(sp.x + sp.y * 0.35, uEffectTime.z * 0.025)));
+    shaft *= 1.0 - smoothstep(0.1, 1.1, px.y / max(uResolution.y, 1.0));
+  }
 
-  scene = scene * vec3(0.84, 0.98, 1.06) + vec3(0.012, 0.03, 0.042);
-  scene += vec3(0.18, 0.38, 0.4) * shaft * 0.07 * uCaustic;
+  float murk = noise2(px * (0.002 / uMurk.y) + vec2(uEffectTime.w * 0.015, 0.0));
+  scene = mix(scene, scene * vec3(0.84, 0.98, 1.06) + vec3(0.012, 0.03, 0.042),
+              clamp(uMurk.x * (0.7 + murk * 0.3), 0.0, 1.0));
+  scene = mix(scene, vec3(0.025, 0.10, 0.11), clamp(uMurk.x * (0.03 + depth * 0.22) * (0.65 + murk * 0.35), 0.0, 0.8));
+  scene += vec3(0.18, 0.38, 0.4) * shaft * 0.12 * uShafts.x;
   vec3 color = scene + bloom * uBloom * 1.35 + causticLight;
+  float sheen = noise2(px * (0.003 / uSheen.y) + vec2(uSheenTime * 0.025, -uSheenTime * 0.015));
+  color += vec3(0.12, 0.25, 0.23) * smoothstep(0.58, 0.85, sheen) * uSheen.x * 0.16;
 
-  vec2 vigUv = (uv - 0.5) * vec2(aspect, 1.0);
+  vec2 vigUv = (screenUv - 0.5) * vec2(aspect, 1.0);
   float dist = length(vigUv);
   float vignette = smoothstep(0.96, 0.38, dist);
   color *= mix(0.12, 1.0, vignette);
@@ -116,29 +184,53 @@ void main(void) {
 
 interface WaterUniforms {
   uTime: number;
+  uEffectTime: Float32Array;
+  uSheenTime: number;
   uRipple: number;
   uCaustic: number;
   uAberration: number;
   uBloom: number;
   uGrain: number;
   uResolution: Float32Array;
-  uTexel: Float32Array;
+  uFlow: Float32Array;
+  uCaustics: Float32Array;
+  uShafts: Float32Array;
+  uMurk: Float32Array;
+  uSheen: Float32Array;
+  uLowQuality: number;
+  uHighQuality: number;
+  uRings: Float32Array;
 }
 
 export class WaterFilter {
   readonly filter: Filter;
   private readonly uniforms: WaterUniforms;
+  private reducedMotion = false;
+  private lastTime: number | null = null;
+
+  get motionScale(): number {
+    return this.reducedMotion ? 0.4 : 1;
+  }
 
   constructor() {
     const group = new UniformGroup({
       uTime: { value: 0, type: 'f32' },
+      uEffectTime: { value: new Float32Array(4), type: 'vec4<f32>' },
+      uSheenTime: { value: 0, type: 'f32' },
       uRipple: { value: 2.2, type: 'f32' },
       uCaustic: { value: 0.5, type: 'f32' },
       uAberration: { value: 0.01, type: 'f32' },
       uBloom: { value: 0.8, type: 'f32' },
       uGrain: { value: 0.03, type: 'f32' },
       uResolution: { value: new Float32Array([1, 1]), type: 'vec2<f32>' },
-      uTexel: { value: new Float32Array([1, 1]), type: 'vec2<f32>' },
+      uFlow: { value: new Float32Array([1, 1, 1]), type: 'vec3<f32>' },
+      uCaustics: { value: new Float32Array([1, 1, 1]), type: 'vec3<f32>' },
+      uShafts: { value: new Float32Array([1, 1, 1]), type: 'vec3<f32>' },
+      uMurk: { value: new Float32Array([1, 1, 1]), type: 'vec3<f32>' },
+      uSheen: { value: new Float32Array([1, 1, 1]), type: 'vec3<f32>' },
+      uLowQuality: { value: 0, type: 'f32' },
+      uHighQuality: { value: 0, type: 'f32' },
+      uRings: { value: new Float32Array(32), type: 'vec4<f32>', size: 8 },
     });
     this.uniforms = group.uniforms as WaterUniforms;
     this.filter = new Filter({
@@ -155,7 +247,15 @@ export class WaterFilter {
   }
 
   set time(value: number) {
-    this.uniforms.uTime = value;
+    const delta = (this.lastTime === null ? 0 : Math.max(0, value - this.lastTime))
+      * (this.reducedMotion ? 0.35 : 1);
+    this.lastTime = value;
+    const effects = [this.uniforms.uFlow, this.uniforms.uCaustics, this.uniforms.uShafts, this.uniforms.uMurk];
+    effects.forEach((effect, index) => {
+      this.uniforms.uEffectTime[index] += delta * effect[2];
+    });
+    this.uniforms.uSheenTime += delta * this.uniforms.uSheen[2];
+    this.uniforms.uTime += delta;
   }
 
   setResolution(width: number, height: number): void {
@@ -163,16 +263,37 @@ export class WaterFilter {
     const safeH = Math.max(1, height);
     this.uniforms.uResolution[0] = safeW;
     this.uniforms.uResolution[1] = safeH;
-    this.uniforms.uTexel[0] = 1 / safeW;
-    this.uniforms.uTexel[1] = 1 / safeH;
   }
 
   applyPreset(preset: QualityPreset, reducedMotion: boolean): void {
+    this.reducedMotion = reducedMotion;
+    this.uniforms.uLowQuality = preset.name === 'low' ? 1 : 0;
+    this.uniforms.uHighQuality = preset.name === 'high' ? 1 : 0;
     const calm = reducedMotion ? 0.4 : 1;
     this.uniforms.uRipple = preset.ripple * calm;
     this.uniforms.uCaustic = preset.caustic * (reducedMotion ? 0.65 : 1);
     this.uniforms.uAberration = preset.aberration;
     this.uniforms.uBloom = preset.bloom;
     this.uniforms.uGrain = preset.grain;
+  }
+
+  setRipples(rings: ReadonlyArray<{ x: number; y: number; radius: number; strength: number }>): void {
+    this.uniforms.uRings.fill(0);
+    for (let i = 0; i < Math.min(rings.length, 8); i++) {
+      const ring = rings[i];
+      this.uniforms.uRings.set([ring.x, ring.y, ring.radius, ring.strength], i * 4);
+    }
+  }
+
+  setSettings(settings: WaterSettings): void {
+    for (const [uniform, effect] of [
+      [this.uniforms.uFlow, settings.flow],
+      [this.uniforms.uCaustics, settings.caustics],
+      [this.uniforms.uShafts, settings.shafts],
+      [this.uniforms.uMurk, settings.murk],
+      [this.uniforms.uSheen, settings.sheen],
+    ] as const) {
+      uniform.set([effect.strength, effect.scale, effect.speed]);
+    }
   }
 }

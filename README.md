@@ -33,10 +33,13 @@ The same build serves phones, tablets, desktops, and televisions.
 | Enter on the slide | Open the menu |
 | Arrow keys in the menu | Navigate controls; scroll the field guide |
 | Escape or Back | Return to the menu or slide |
+| Water settings sliders | Arrow keys adjust; Tab moves between controls |
 | Minimap drag or click | Jump the view |
 
 Quality is Low, Medium, or High. The first visit picks a default from screen size, pixel ratio, memory, and CPU count, and remembers a manual choice in `localStorage`. A 4K television starts on Medium so the post-process is not a full 8-megapixel shader unless you ask for High.
 The corner menu also contains live statistics and a field guide. The minimap shows colonies, their membrane territories and vacuoles, and the current viewport, but not individual gatherers or nutrients.
+
+Open **Water settings** from the menu to tune the strength, scale, and speed of each water effect. Changes apply immediately and are remembered locally where storage is available. For a TV remote without Tab, enable **TV arrow navigation**: up/down move between controls and left/right adjust sliders. Turn it off to restore normal four-arrow slider adjustment. **Restore defaults** resets all values to 1; **Copy JSON** copies the current settings (or displays them for manual copying if clipboard access is unavailable). **Water-only view** hides the simulation to make tuning easier; use **Show simulation** in settings or **Exit water-only view** beside the menu to return, even after closing the panel. Reduced-motion preferences and graphics quality still apply.
 
 ## GitHub Pages
 
@@ -46,7 +49,9 @@ The site is meant to be served at `https://megazear7.github.io/primordial/`.
 2. Set **Source** to **GitHub Actions**.
 3. Merge this project to `main`.
 
-`.github/workflows/pages.yml` builds with `BASE_PATH=/primordial/` and deploys the `dist` folder with `actions/deploy-pages`. There is no `CNAME` yet. Vite's `base` keeps script, style, icon, manifest, and service worker URLs on that subpath.
+`.github/workflows/pages.yml` rebuilds production and every open same-repository PR and deploys them together with `actions/deploy-pages`. After this workflow reaches `main`, it comments on each eligible PR with its public `/primordial/pr-preview/pr-<number>/` link. Fork PRs are excluded. Each preview is built by merging the PR head onto current `main`, so even older branches get the preview isolation changes; conflicts must be resolved before deployment. Closing or merging a PR removes its preview on the next successful deployment. All builds must succeed before deployment, so a broken or conflicting PR delays production updates and preview cleanup rather than silently deleting other previews. The shared Pages concurrency group serializes deployments. PRs targeting a different base branch receive automatic updates only if that base has the workflow, and the `github-pages` environment must allow deployments from that branch.
+
+Production uses `BASE_PATH=/primordial/`; each preview uses its own base and settings keys. Previews intentionally have no service worker or offline support, so revisiting a preview fetches the latest deployment. The production worker excludes preview navigations. Visitors with an older production worker may need to accept the production update or unregister that worker before opening a preview for the first time. There is no `CNAME` yet.
 
 ## Install and offline
 
@@ -62,6 +67,8 @@ Install it from the browser (Chrome and Edge show an install icon; on iPhone use
 `npm run dev` does not register a service worker. Use `npm run build` and `npm run preview` to try the offline app. For the Pages path, build and preview with `BASE_PATH=/primordial/`.
 
 iOS does not offer an install prompt, ignores maskable icons, and can evict the cache after a long time unused. A new version is picked up the next time the home-screen app is opened, not while it sits in the background.
+
+The build targets ES2020, but older Samsung Tizen and Fire TV Silk browsers may still lack required JavaScript APIs, WebGL support, or shader features. The full-screen water filter may also be slow on TV GPUs; try Low quality. Compatibility and the 30 FPS target have not been verified on representative TVs.
 
 ## Layout
 

@@ -1,0 +1,192 @@
+import { Texture } from 'pixi.js';
+import { describe, expect, it, vi } from 'vitest';
+import { createWorld } from '../sim/world';
+import type { SimState } from '../sim/types';
+import { Camera, type ScreenSize } from './camera';
+import { QUALITY_PRESETS } from './quality';
+import { Scene } from './scene';
+import type { WaterFilter } from './water';
+import { defaultWaterSettings } from './water-settings';
+
+vi.mock('pixi.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('pixi.js')>(),
+  BlurFilter: class {
+    strength = 0;
+  },
+}));
+
+type SceneInternals = {
+  syncRipples(state: SimState, time: number, camera: Camera, screen: ScreenSize): void;
+  ripples: Array<{ kind: string; x: number; y: number }>;
+  creatureSnapshots: Map<number, { lastWake: number }>;
+  particleTime: number;
+};
+
+function setup() {
+  const setRipples = vi.fn();
+  const water = { filter: null, motionScale: 1, setRipples } as unknown as WaterFilter;
+  const scene = new Scene({ radial: Texture.EMPTY, body: Texture.EMPTY, water: Texture.EMPTY }, water, 1000, 1000);
+  const internals = scene as unknown as SceneInternals;
+  const camera = new Camera(1000, 1000);
+  const screen = { w: 1000, h: 1000 };
+  const state = createWorld({ colonyCount: 1, startingGatherers: 1 });
+  state.nutrients = [];
+  state.vacuoles = [];
+  state.colonies[0].x = 500;
+  state.colonies[0].y = 500;
+  const gatherer = state.gatherers[0];
+  gatherer.x = 500;
+  gatherer.y = 500;
+  const sync = (time: number) => internals.syncRipples(state, time, camera, screen);
+  return { scene, internals, state, gatherer, sync, setRipples, camera };
+}
+
+describe('creature water ripples', () => {
+  it('emits wakes only on movement and sends camera-projected rings to the filter', () => {
+    const { internals, gatherer, sync, setRipples, camera } = setup();
+    sync(0);
+    sync(1);
+    expect(internals.ripples).toHaveLength(0);
+    gatherer.x += 10;
+    sync(2);
+    expect(internals.ripples.map((ring) => ring.kind)).toEqual(['wake']);
+    expect(setRipples).toHaveBeenLastCalledWith([expect.objectContaining({ x: 510, y: 500, strength: 1 })]);
+    camera.x += 100;
+    sync(2.1);
+    expect(setRipples.mock.lastCall?.[0][0].x).toBe(410);
+  });
+
+  it('uses movement per simulation tick to identify fast wakes', () => {
+    const { internals, state, gatherer, sync } = setup();
+    sync(0);
+    state.tick += 3;
+    gatherer.x += 1.2;
+    sync(1);
+    expect(internals.ripples).toHaveLength(0);
+    state.tick += 3;
+    gatherer.x += 1.8;
+    sync(2);
+    expect(internals.ripples.map((ring) => ring.kind)).toEqual(['wake']);
+  });
+
+  it('emits split and recorded delivery rings', () => {
+    const { scene, internals, state, gatherer, sync, camera } = setup();
+    sync(0);
+    scene.recordFeed(gatherer.x, gatherer.y, camera, { w: 1000, h: 1000 });
+    state.colonies.push({ ...state.colonies[0], id: 1000, parentId: state.colonies[0].id });
+    sync(0.1);
+    expect(internals.ripples.map((ring) => ring.kind)).toEqual(['split', 'feed']);
+    sync(0.2);
+    expect(internals.ripples.filter((ring) => ring.kind === 'feed')).toHaveLength(1);
+  });
+
+  it('bounds and filters recorded delivery events', () => {
+    const { scene, internals, sync, camera } = setup();
+    const screen = { w: 1000, h: 1000 };
+    scene.setQuality(QUALITY_PRESETS.low);
+    scene.recordFeed(5000, 5000, camera, screen);
+    for (let i = 0; i < 10; i++) scene.recordFeed(500, 500, camera, screen);
+    sync(0);
+    expect(internals.ripples.filter((ring) => ring.kind === 'feed')).toHaveLength(4);
+    scene.recordFeed(500, 500, camera, screen);
+    scene.setWaterOnly(true);
+    scene.setWaterOnly(false);
+    sync(0.1);
+    expect(internals.ripples).toHaveLength(0);
+  });
+
+  it('bounds emissions per frame and active rings, and clears them when disabled', () => {
+    const { scene, internals, state, gatherer, sync, setRipples } = setup();
+    scene.setQuality(QUALITY_PRESETS.low);
+    state.gatherers = Array.from({ length: 30 }, (_, id) => ({ ...gatherer, id: id + 100 }));
+    sync(0);
+    for (let frame = 1; frame <= 8; frame++) {
+      for (const creature of state.gatherers) creature.x += 2;
+      const before = internals.ripples.length;
+      sync(frame * 0.7);
+      expect(internals.ripples.length - before).toBeLessThanOrEqual(4);
+      expect(internals.ripples.length).toBeLessThanOrEqual(16);
+    }
+    for (let frame = 0; frame < 5; frame++) {
+      state.colonies.push(...Array.from({ length: 10 }, (_, index) => ({
+        ...state.colonies[0], id: 10000 + frame * 10 + index, parentId: state.colonies[0].id,
+      })));
+      const before = internals.ripples.length;
+      sync(5.61 + frame * 0.01);
+      expect(internals.ripples.length - before).toBeLessThanOrEqual(4);
+    }
+    expect(internals.ripples).toHaveLength(16);
+    const settings = defaultWaterSettings();
+    settings.ripples.strength = 0;
+    scene.setWaterSettings(settings);
+    sync(6);
+    expect(internals.ripples).toHaveLength(0);
+    expect(setRipples).toHaveBeenLastCalledWith([]);
+    settings.ripples.strength = 1;
+    scene.setWaterSettings(settings);
+    scene.setWaterOnly(true);
+    expect(setRipples).toHaveBeenLastCalledWith([]);
+  });
+
+  it('rotates a bounded wake budget without marking rejected wakes as emitted', () => {
+    const { scene, internals, state, gatherer, sync } = setup();
+    scene.setQuality(QUALITY_PRESETS.low);
+    state.gatherers = Array.from({ length: 12 }, (_, index) => ({ ...gatherer, id: index + 100, x: 300 + index * 20 }));
+    sync(0);
+    for (const creature of state.gatherers) creature.x += 2;
+    sync(0.7);
+    expect([...internals.creatureSnapshots.values()].filter((item) => item.lastWake === 0)).toHaveLength(8);
+    for (let frame = 1; frame <= 2; frame++) {
+      for (const creature of state.gatherers) creature.x += 2;
+      sync(0.7 + frame * 0.01);
+    }
+    expect([...internals.creatureSnapshots.values()].every((item) => item.lastWake > 0)).toBe(true);
+    expect(new Set(internals.ripples.filter((ring) => ring.kind === 'wake').map((ring) => Math.round(ring.x / 20))).size).toBe(12);
+  });
+
+  it('reserves wake opportunities even during sustained split bursts', () => {
+    const { scene, internals, state, gatherer, sync } = setup();
+    scene.setQuality(QUALITY_PRESETS.low);
+    state.gatherers = Array.from({ length: 12 }, (_, index) => ({ ...gatherer, id: index + 100 }));
+    sync(0);
+    for (let frame = 0; frame < 6; frame++) {
+      for (const creature of state.gatherers) creature.x += 2;
+      state.colonies.push(...Array.from({ length: 4 }, (_, index) => ({
+        ...state.colonies[0], id: 10000 + frame * 4 + index, parentId: state.colonies[0].id,
+      })));
+      sync(0.7 + frame * 0.01);
+    }
+    expect([...internals.creatureSnapshots.values()].every((item) => item.lastWake > 0)).toBe(true);
+    expect(internals.ripples.length).toBeLessThanOrEqual(16);
+  });
+
+  it('keeps particle and existing ripple phases continuous across speed changes', () => {
+    const { scene, internals, state, gatherer, sync, setRipples, camera } = setup();
+    sync(100);
+    gatherer.x += 2;
+    sync(101);
+    sync(101.2);
+    const before = setRipples.mock.lastCall?.[0][0];
+    const settings = defaultWaterSettings();
+    settings.ripples.speed = 2;
+    settings.particles.speed = 2;
+    scene.setWaterSettings(settings);
+    sync(101.2);
+    expect(setRipples.mock.lastCall?.[0][0]).toEqual(before);
+    sync(101.3);
+    expect(setRipples.mock.lastCall?.[0][0].radius - before.radius).toBeCloseTo(5);
+
+    state.colonies = [];
+    state.gatherers = [];
+    const screen = { w: 1000, h: 1000 };
+    scene.sync(state, camera, 100, screen, 'desktop');
+    scene.sync(state, camera, 101, screen, 'desktop');
+    expect(internals.particleTime).toBeCloseTo(2);
+    settings.particles.speed = 0.25;
+    scene.setWaterSettings(settings);
+    scene.sync(state, camera, 101, screen, 'desktop');
+    expect(internals.particleTime).toBeCloseTo(2);
+    scene.sync(state, camera, 102, screen, 'desktop');
+    expect(internals.particleTime).toBeCloseTo(2.25);
+  });
+});
