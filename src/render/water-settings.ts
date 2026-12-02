@@ -1,3 +1,5 @@
+import { storageKey } from '../storage';
+
 export const WATER_EFFECTS = ['flow', 'caustics', 'shafts', 'particles', 'murk', 'ripples', 'sheen'] as const;
 export type WaterEffect = typeof WATER_EFFECTS[number];
 export type WaterParameter = 'strength' | 'scale' | 'speed';
@@ -9,7 +11,7 @@ export const WATER_PARAMETERS: Record<WaterParameter, { min: number; max: number
   speed: { min: 0.25, max: 2, step: 0.05 },
 };
 
-const STORAGE_KEY = 'primordial.water';
+const STORAGE_KEY = storageKey('primordial.water');
 
 export function defaultWaterSettings(): WaterSettings {
   return Object.fromEntries(WATER_EFFECTS.map((effect) => [effect, { strength: 1, scale: 1, speed: 1 }])) as WaterSettings;

@@ -1,3 +1,5 @@
+import { storageKey } from '../storage';
+
 export type QualityName = 'low' | 'medium' | 'high';
 
 export interface QualityPreset {
@@ -62,7 +64,7 @@ export const QUALITY_PRESETS: Record<QualityName, QualityPreset> = {
   },
 };
 
-const QUALITY_KEY = 'primordial.quality';
+const QUALITY_KEY = storageKey('primordial.quality');
 
 export function detectDefaultQuality(profile: DeviceProfile): QualityName {
   const small = Math.min(profile.width, profile.height) < 700;
