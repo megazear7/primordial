@@ -189,6 +189,7 @@ export class Scene {
     layout: LayoutMode,
   ): void {
     camera.applyTo(this.world, screen);
+    this.water.setCamera(camera);
     if (this.lastParticleTime !== null) {
       this.particleTime += Math.max(0, time - this.lastParticleTime) * this.particleSettings.speed * this.water.motionScale;
     }

@@ -1,4 +1,5 @@
 import { Filter, GlProgram, UniformGroup } from 'pixi.js';
+import type { Camera } from './camera';
 import type { QualityPreset } from './quality';
 import type { WaterSettings } from './water-settings';
 
@@ -36,6 +37,7 @@ uniform vec4 uInputClamp;
 uniform vec4 uInputSize;
 uniform vec4 uOutputFrame;
 uniform vec2 uResolution;
+uniform vec3 uCamera;
 
 uniform float uTime;
 uniform vec4 uEffectTime;
@@ -141,7 +143,8 @@ void main(void) {
     bloom *= smoothstep(0.42, 0.92, luma);
   }
 
-  vec2 cuv = px * (0.008 / uCaustics.y);
+  vec2 world = (px - uResolution * 0.5) / uCamera.z + uCamera.xy;
+  vec2 cuv = world * (0.008 / uCaustics.y);
   float ct = uEffectTime.y;
   float caustic = caustics(cuv + vec2(ct * 0.06, -ct * 0.04));
   if (uLowQuality < 0.5) {
@@ -184,6 +187,7 @@ interface WaterUniforms {
   uBloom: number;
   uGrain: number;
   uResolution: Float32Array;
+  uCamera: Float32Array;
   uFlow: Float32Array;
   uCaustics: Float32Array;
   uShafts: Float32Array;
@@ -215,6 +219,7 @@ export class WaterFilter {
       uBloom: { value: 0.8, type: 'f32' },
       uGrain: { value: 0.03, type: 'f32' },
       uResolution: { value: new Float32Array([1, 1]), type: 'vec2<f32>' },
+      uCamera: { value: new Float32Array([0, 0, 1]), type: 'vec3<f32>' },
       uFlow: { value: new Float32Array([1, 1, 1]), type: 'vec3<f32>' },
       uCaustics: { value: new Float32Array([1, 1, 1]), type: 'vec3<f32>' },
       uShafts: { value: new Float32Array([1, 1, 1]), type: 'vec3<f32>' },
@@ -255,6 +260,10 @@ export class WaterFilter {
     const safeH = Math.max(1, height);
     this.uniforms.uResolution[0] = safeW;
     this.uniforms.uResolution[1] = safeH;
+  }
+
+  setCamera(camera: Camera): void {
+    this.uniforms.uCamera.set([camera.x, camera.y, camera.zoom]);
   }
 
   applyPreset(preset: QualityPreset, reducedMotion: boolean): void {
