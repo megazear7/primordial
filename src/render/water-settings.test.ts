@@ -8,9 +8,15 @@ describe('water settings', () => {
     const first = defaultWaterSettings();
     const second = defaultWaterSettings();
     expect(Object.keys(first)).toEqual([...WATER_EFFECTS]);
-    for (const effect of WATER_EFFECTS) expect(first[effect]).toEqual({ strength: 1, scale: 1, speed: 1 });
+    for (const effect of WATER_EFFECTS) {
+      expect(first[effect]).toEqual(effect === 'caustics'
+        ? { strength: 0.15, scale: 0.5, speed: 1 }
+        : { strength: 1, scale: 1, speed: 1 });
+    }
     first.flow.strength = 0;
-    expect(first.caustics.strength).toBe(1);
+    expect(first.caustics.strength).toBe(0.15);
+    first.caustics.strength = 2;
+    expect(second.caustics.strength).toBe(0.15);
     expect(second.flow.strength).toBe(1);
   });
 
@@ -21,7 +27,7 @@ describe('water settings', () => {
       extra: { strength: 2 },
     });
     expect(result.flow).toEqual({ strength: 0, scale: 2, speed: 0.25 });
-    expect(result.caustics).toEqual({ strength: 1, scale: 1, speed: 1.5 });
+    expect(result.caustics).toEqual({ strength: 0.15, scale: 0.5, speed: 1.5 });
     expect(Object.keys(result)).toEqual([...WATER_EFFECTS]);
     expect(normalizeWaterSettings(null)).toEqual(defaultWaterSettings());
   });
@@ -33,6 +39,10 @@ describe('water settings', () => {
       setItem: vi.fn((key: string, value: string) => values.set(key, value)),
     };
     vi.stubGlobal('localStorage', storage);
+    expect(loadWaterSettings()).toEqual(defaultWaterSettings());
+    values.set('primordial.water', JSON.stringify({ caustics: { strength: 1, scale: 1, speed: 1 } }));
+    expect(loadWaterSettings().caustics).toEqual({ strength: 1, scale: 1, speed: 1 });
+    expect(storage.setItem).not.toHaveBeenCalled();
     const settings = defaultWaterSettings();
     settings.sheen.strength = 1.5;
     saveWaterSettings(settings);

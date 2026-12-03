@@ -14,7 +14,9 @@ export const WATER_PARAMETERS: Record<WaterParameter, { min: number; max: number
 const STORAGE_KEY = storageKey('primordial.water');
 
 export function defaultWaterSettings(): WaterSettings {
-  return Object.fromEntries(WATER_EFFECTS.map((effect) => [effect, { strength: 1, scale: 1, speed: 1 }])) as WaterSettings;
+  return Object.fromEntries(WATER_EFFECTS.map((effect) => [effect, effect === 'caustics'
+    ? { strength: 0.15, scale: 0.5, speed: 1 }
+    : { strength: 1, scale: 1, speed: 1 }])) as WaterSettings;
 }
 
 export function normalizeWaterSettings(value: unknown): WaterSettings {
