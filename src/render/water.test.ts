@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Texture, TextureSource } from 'pixi.js';
 import { QUALITY_PRESETS } from './quality';
+import { Camera } from './camera';
 import { WaterFilter } from './water';
 import { defaultWaterSettings } from './water-settings';
 
@@ -17,7 +18,7 @@ vi.mock('pixi.js', async (importOriginal) => ({
 }));
 
 type WaterInternals = {
-  uniforms: { uEffectTime: Float32Array; uSheenTime: number; uTime: number };
+  uniforms: { uEffectTime: Float32Array; uSheenTime: number; uTime: number; uCamera: Float32Array };
 };
 
 describe('water filter', () => {
@@ -52,6 +53,26 @@ describe('water filter', () => {
         expect(uv * pooled[axis] + origin[axis]).toBeCloseTo(screenPoint[axis]);
       }
     }
+  });
+
+  it('uses the current camera to sample both caustic layers in world space', () => {
+    const water = new WaterFilter();
+    const uniforms = (water as unknown as WaterInternals).uniforms;
+    const camera = new Camera(6400, 4200);
+    expect([...uniforms.uCamera]).toEqual([0, 0, 1]);
+    camera.x = 1234;
+    camera.y = 987;
+    camera.zoom = 2;
+    water.setCamera(camera);
+    expect([...uniforms.uCamera]).toEqual([1234, 987, 2]);
+    camera.x = 1400;
+    camera.zoom = 0.5;
+    water.setCamera(camera);
+    expect([...uniforms.uCamera]).toEqual([1400, 987, 0.5]);
+    expect(shader.fragment).toContain('vec2 world = (px - uResolution * 0.5) / uCamera.z + uCamera.xy');
+    expect(shader.fragment).toContain('vec2 cuv = world * (0.008 / uCaustics.y)');
+    expect(shader.fragment).toContain('caustics(cuv +');
+    expect(shader.fragment).toContain('caustics(cuv * 0.73 +');
   });
 
   it('integrates speed and reduced motion without changing phase on setting changes', () => {

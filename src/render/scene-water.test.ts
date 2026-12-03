@@ -24,7 +24,8 @@ type SceneInternals = {
 
 function setup() {
   const setRipples = vi.fn();
-  const water = { filter: null, motionScale: 1, setRipples } as unknown as WaterFilter;
+  const setCamera = vi.fn();
+  const water = { filter: null, motionScale: 1, setRipples, setCamera } as unknown as WaterFilter;
   const scene = new Scene({ radial: Texture.EMPTY, body: Texture.EMPTY, water: Texture.EMPTY }, water, 1000, 1000);
   const internals = scene as unknown as SceneInternals;
   const camera = new Camera(1000, 1000);
@@ -38,10 +39,22 @@ function setup() {
   gatherer.x = 500;
   gatherer.y = 500;
   const sync = (time: number) => internals.syncRipples(state, time, camera, screen);
-  return { scene, internals, state, gatherer, sync, setRipples, camera };
+  return { scene, internals, state, gatherer, sync, setRipples, setCamera, camera };
 }
 
 describe('world frame', () => {
+  it('updates the water camera on each scene sync', () => {
+    const { scene, state, camera, setCamera } = setup();
+    const screen = { w: 1000, h: 1000 };
+    scene.sync(state, camera, 0, screen, 'desktop');
+    expect(setCamera).toHaveBeenLastCalledWith(camera);
+    camera.x = 600;
+    camera.zoom = 2;
+    scene.sync(state, camera, 1, screen, 'desktop');
+    expect(setCamera).toHaveBeenCalledTimes(2);
+    expect(setCamera).toHaveBeenLastCalledWith(camera);
+  });
+
   it('does not add a microscope rim on creation, resize, or water-only toggles', () => {
     const { scene } = setup();
     const expectNoRim = () => expect(scene.world.children.some((child) => child.label === 'rim')).toBe(false);
