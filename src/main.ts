@@ -113,6 +113,7 @@ async function boot(root: HTMLElement): Promise<void> {
     document.documentElement.dataset.orientation = orientationFor(window.innerWidth, window.innerHeight);
     if (!cameraTouched) camera.zoom = defaultZoom(window.innerWidth, window.innerHeight, layout);
     camera.setViewport(screenOf());
+    water.setPhoneMode(layout === 'phone');
     applyQuality(app, scene, water);
   };
 
