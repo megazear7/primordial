@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyLayout, defaultZoom, orientationFor } from './layout';
+import { classifyLayout, defaultZoom, orientationFor, usePhoneWater } from './layout';
 
 const mouse = { coarsePointer: false, canHover: true };
 const touch = { coarsePointer: true, canHover: false };
@@ -28,5 +28,13 @@ describe('layout', () => {
     expect(20 * desktop).toBeGreaterThanOrEqual(18);
     expect(20 * tv).toBeGreaterThanOrEqual(28);
     expect(3840 / tv).toBeLessThan(6400 / 3);
+  });
+
+  it('uses phone water only on touch-primary phone layouts', () => {
+    expect(usePhoneWater(classifyLayout(390, 844, touch), touch)).toBe(true);
+    expect(usePhoneWater(classifyLayout(844, 390, touch), touch)).toBe(true);
+    expect(usePhoneWater(classifyLayout(390, 844, mouse), mouse)).toBe(false);
+    expect(usePhoneWater(classifyLayout(768, 1024, touch), touch)).toBe(false);
+    expect(usePhoneWater(classifyLayout(1440, 900, mouse), mouse)).toBe(false);
   });
 });
