@@ -82,19 +82,19 @@ function paintWater(width: number, height: number): HTMLCanvasElement {
     height * 0.55,
     width * 0.78,
   );
-  base.addColorStop(0, '#0d3c44');
-  base.addColorStop(0.42, '#082830');
-  base.addColorStop(0.75, '#041820');
-  base.addColorStop(1, '#02080c');
+  base.addColorStop(0, '#2a8c8e');
+  base.addColorStop(0.42, '#2a8784');
+  base.addColorStop(0.75, '#238089');
+  base.addColorStop(1, '#20747e');
   ctx.fillStyle = base;
   ctx.fillRect(0, 0, width, height);
 
   const blooms: Array<[string, number, number, number, number]> = [
-    ['#1c6d72', 0.28, 0.32, 0.26, 0.4],
-    ['#163e62', 0.74, 0.58, 0.32, 0.38],
-    ['#0f5a48', 0.42, 0.78, 0.24, 0.32],
-    ['#243864', 0.82, 0.18, 0.2, 0.28],
-    ['#0c4048', 0.15, 0.7, 0.18, 0.22],
+    ['#419e95', 0.28, 0.32, 0.26, 0.4],
+    ['#367f99', 0.74, 0.58, 0.32, 0.38],
+    ['#309481', 0.42, 0.78, 0.24, 0.32],
+    ['#488d9d', 0.82, 0.18, 0.2, 0.28],
+    ['#2b858b', 0.15, 0.7, 0.18, 0.22],
   ];
   for (const [color, x, y, radius, alpha] of blooms) {
     const glow = ctx.createRadialGradient(width * x, height * y, 0, width * x, height * y, width * radius);

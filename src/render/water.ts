@@ -164,11 +164,14 @@ void main(void) {
   float murk = noise2(px * (0.002 / uMurk.y) + vec2(uEffectTime.w * 0.015, 0.0));
   scene = mix(scene, scene * vec3(0.84, 0.98, 1.06) + vec3(0.012, 0.03, 0.042),
               clamp(uMurk.x * (0.7 + murk * 0.3), 0.0, 1.0));
-  scene = mix(scene, vec3(0.025, 0.10, 0.11), clamp(uMurk.x * (0.03 + depth * 0.22) * (0.65 + murk * 0.35), 0.0, 0.8));
+  scene = mix(scene, vec3(0.137, 0.502, 0.537), clamp(uMurk.x * (0.03 + depth * 0.10) * (0.65 + murk * 0.35), 0.0, 0.8));
   scene += vec3(0.18, 0.38, 0.4) * shaft * 0.12 * uShafts.x;
   vec3 color = scene + bloom * uBloom * 1.35 + causticLight;
   float sheen = noise2(px * (0.003 / uSheen.y) + vec2(uSheenTime * 0.025, -uSheenTime * 0.015));
   color += vec3(0.12, 0.25, 0.23) * smoothstep(0.58, 0.85, sheen) * uSheen.x * 0.16;
+
+  float sunlight = 1.0 - smoothstep(0.0, 1.0, dot(screenUv, vec2(0.8, 0.6)));
+  color = mix(color, vec3(0.886, 0.761, 0.478), sunlight * 0.82);
 
   float grain = fract(sin(dot(gl_FragCoord.xy + vec2(t * 17.0, t * 9.0), vec2(12.9898, 78.233))) * 43758.5453);
   color += (grain - 0.5) * uGrain;
