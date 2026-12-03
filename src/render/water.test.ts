@@ -22,6 +22,22 @@ type WaterInternals = {
 };
 
 describe('water filter', () => {
+  it('uses shallow teal murk without the strong dark depth mix', () => {
+    new WaterFilter();
+    expect(shader.fragment).toContain('mix(scene, vec3(0.137, 0.502, 0.537)');
+    expect(shader.fragment).toContain('(0.03 + depth * 0.10)');
+    expect(shader.fragment).not.toContain('vec3(0.025, 0.10, 0.11)');
+  });
+
+  it('washes golden sunlight diagonally from the upper-left of the screen, not the world', () => {
+    new WaterFilter();
+    expect(shader.fragment).toContain('vec2 screenUv = px / uResolution');
+    const sunlight = shader.fragment.slice(shader.fragment.indexOf('float sunlight ='), shader.fragment.indexOf('float grain ='));
+    expect(sunlight).toContain('1.0 - smoothstep(0.0, 1.0, dot(screenUv, vec2(0.8, 0.6)))');
+    expect(sunlight).toContain('mix(color, vec3(0.886, 0.761, 0.478), sunlight * 0.82)');
+    expect(sunlight).not.toMatch(/world|uCamera|cuv|uTime/);
+  });
+
   it('does not shade screen edges or draw a microscope eyepiece ring', () => {
     new WaterFilter();
     expect(shader.fragment).not.toContain('vec2 vigUv');
