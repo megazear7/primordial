@@ -93,6 +93,8 @@ export interface NutrientState {
   phaseSeed: number;
   radius: number;
   alive: boolean;
+  /** ticks remaining until fading out after delivery to colony */
+  deliverFadeTicks: number;
 }
 
 /** Budded drop-off. Gatherers return food here when it is closer than the colony. */

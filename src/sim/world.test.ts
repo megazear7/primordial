@@ -74,7 +74,7 @@ describe('primordial simulation', () => {
     gatherer.task = { type: 'wander', x: gatherer.x, y: gatherer.y };
     colony.food = 0;
 
-    for (let i = 0; i < 400; i++) stepWorld(state);
+    for (let i = 0; i < 850; i++) stepWorld(state);
     expect(colony.food).toBeGreaterThan(0);
     expect(state.nutrients.some((item) => item.id === nutrient.id)).toBe(false);
   });
@@ -98,7 +98,9 @@ describe('primordial simulation', () => {
     stepWorld(state, (x, y) => feeds.push({ x, y }));
     expect(feeds).toEqual([{ x: gatherer.x, y: gatherer.y }]);
     expect(gatherer.carryingId).toBeNull();
-    expect(state.nutrients).toHaveLength(0);
+    expect(state.nutrients).toHaveLength(1);
+    expect(state.nutrients[0].carrierId).toBeNull();
+    expect(state.nutrients[0].deliverFadeTicks).toBeGreaterThan(0);
   });
 
   it('spends colony food to birth another gatherer', () => {

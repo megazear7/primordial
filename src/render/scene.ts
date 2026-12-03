@@ -17,12 +17,9 @@ interface GathererView {
 }
 
 interface ColonyView {
-  halo: Sprite;
-  body: Sprite;
-  nucleus: Sprite;
-  spec: Sprite;
+  boundary: Graphics;
   label: Text;
-  organelles: Sprite[];
+  lobes: Sprite[];
 }
 
 interface DriftSprite {
@@ -332,45 +329,25 @@ export class Scene {
       seen.add(colony.id);
       const view = this.colonyView(colony);
       const pop = counts.get(colony.id) ?? 0;
-      const diameter = 128 + pop * 14;
+      const diameter = 64 + pop * 24;
       const wobble = Math.sin(time * 1.25 + colony.id);
       const tint = rgbHex(colony.r, colony.g, colony.b);
-      view.halo.position.set(colony.x, colony.y);
-      view.halo.tint = tint;
-      view.halo.scale.set((diameter / RADIAL) * (1 + wobble * 0.035), (diameter / RADIAL) * (1 - wobble * 0.028));
-      view.halo.alpha = 0.2 + Math.min(0.12, pop * 0.008);
-      view.body.position.set(colony.x, colony.y);
-      view.body.tint = tint;
-      view.body.scale.set((diameter * 0.5) / RADIAL);
-      view.body.alpha = 0.88;
-      const nucleus = 32 + Math.min(46, colony.food * 0.32);
-      view.nucleus.position.set(colony.x, colony.y);
-      view.nucleus.tint = lerpColor(tint, 0xfff6e8, 0.35);
-      view.nucleus.scale.set((nucleus / RADIAL) * (1 + Math.sin(time * 2.1 + colony.id) * 0.04));
-      view.spec.position.set(colony.x - nucleus * 0.16, colony.y - nucleus * 0.18);
-      view.spec.scale.set((nucleus * 0.22) / RADIAL);
-      view.organelles.forEach((organelle, index) => {
-        const angle = time * (0.45 + index * 0.17) + colony.id + index;
-        const orbit = diameter * (0.12 + index * 0.035);
-        organelle.position.set(
-          colony.x + Math.cos(angle) * orbit,
-          colony.y + Math.sin(angle) * orbit * 0.72,
-        );
-        organelle.scale.set((10 + index * 3) / RADIAL);
-      });
-      const food = Math.floor(colony.food).toString();
-      if (view.label.text !== food) view.label.text = food;
-      view.label.position.set(colony.x, colony.y + nucleus * 0.15);
+      view.boundary.position.set(colony.x, colony.y);
+      view.boundary.clear()
+        .ellipse(0, 0, diameter * 0.5 * (1 + wobble * 0.035), diameter * 0.5 * (1 - wobble * 0.028))
+        .fill({ color: tint, alpha: 0.12 })
+        .stroke({ color: lerpColor(tint, 0xffffff, 0.5), alpha: 0.9, width: 2 / camera.zoom });
+      const foodText = Math.floor(colony.food).toString();
+      const popText = pop.toString();
+      if (view.label.text !== popText) view.label.text = popText;
+      view.label.position.set(colony.x, colony.y + diameter * 0.15);
       view.label.scale.set(labelPx / 48 / camera.zoom);
       view.label.visible = camera.zoom > 0.22;
     }
     this.dropUnused(this.colonies, seen, (view) => {
-      view.halo.destroy();
-      view.body.destroy();
-      view.nucleus.destroy();
-      view.spec.destroy();
+      view.boundary.destroy();
       view.label.destroy();
-      view.organelles.forEach((organelle) => organelle.destroy());
+      view.lobes.forEach((lobe) => lobe.destroy());
     });
   }
 
@@ -423,7 +400,11 @@ export class Scene {
       sprite.tint = nutrientTint(nutrient.phase);
       const pulse = 1 + Math.sin(time * 2.4 + nutrient.phaseSeed) * 0.06;
       const size = (rotten ? 16 : 18 + t * 16) * pulse;
-      sprite.alpha = rotten ? 0.38 : 0.9;
+      let alpha = rotten ? 0.38 : 0.9;
+      if (nutrient.carrierId == null && nutrient.deliverFadeTicks > 0) {
+        alpha = (nutrient.deliverFadeTicks / 600) * 0.9;
+      }
+      sprite.alpha = alpha;
       sprite.scale.set(size / RADIAL);
       sprite.position.set(nutrient.x, nutrient.y);
     }
@@ -503,24 +484,7 @@ export class Scene {
   private colonyView(colony: ColonyState): ColonyView {
     let view = this.colonies.get(colony.id);
     if (view) return view;
-    const halo = new Sprite(this.textures.radial);
-    const body = new Sprite(this.textures.radial);
-    const nucleus = new Sprite(this.textures.radial);
-    const spec = new Sprite(this.textures.radial);
-    for (const sprite of [halo, body, nucleus, spec]) sprite.anchor.set(0.5);
-    halo.blendMode = 'add';
-    spec.blendMode = 'add';
-    spec.tint = 0xffffff;
-    spec.alpha = 0.7;
-    const organelles = [0, 1, 2].map(() => {
-      const organelle = new Sprite(this.textures.radial);
-      organelle.anchor.set(0.5);
-      organelle.blendMode = 'add';
-      organelle.tint = 0xfff4d2;
-      organelle.alpha = 0.8;
-      this.bodyLayer.addChild(organelle);
-      return organelle;
-    });
+    const boundary = new Graphics();
     const label = new Text({
       text: '0',
       style: {
@@ -532,10 +496,9 @@ export class Scene {
       },
     });
     label.anchor.set(0.5);
-    this.membraneLayer.addChild(halo);
-    this.bodyLayer.addChild(body, nucleus, spec);
+    this.membraneLayer.addChild(boundary);
     this.labelLayer.addChild(label);
-    view = { halo, body, nucleus, spec, label, organelles };
+    view = { boundary, label, lobes: [] };
     this.colonies.set(colony.id, view);
     return view;
   }
