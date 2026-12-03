@@ -335,7 +335,7 @@ export class Scene {
       view.boundary.position.set(colony.x, colony.y);
       view.boundary.clear()
         .ellipse(0, 0, diameter * 0.5 * (1 + wobble * 0.035), diameter * 0.5 * (1 - wobble * 0.028))
-        .fill({ color: tint, alpha: 0.12 })
+        .fill({ color: tint, alpha: 0.85 })
         .stroke({ color: lerpColor(tint, 0xffffff, 0.5), alpha: 0.9, width: 2 / camera.zoom });
       const foodText = Math.floor(colony.food).toString();
       const popText = pop.toString();
@@ -426,7 +426,7 @@ export class Scene {
       if (speed > 0.08) view.angle = Math.atan2(gatherer.vy, gatherer.vx);
       const wobble = Math.sin(time * 7.2 + gatherer.id * 1.7);
       const tint = colors.get(gatherer.colonyId) ?? 0xb6fff0;
-      const base = 40 / this.textures.body.width;
+      const base = 30 / this.textures.body.width;
       view.body.position.set(gatherer.x, gatherer.y);
       view.body.rotation = view.angle;
       view.body.tint = tint;
@@ -434,7 +434,7 @@ export class Scene {
       view.halo.position.set(gatherer.x, gatherer.y);
       view.halo.tint = tint;
       view.halo.alpha = 0.45 + wobble * 0.08;
-      view.halo.scale.set((34 / RADIAL) * (1 + wobble * 0.08));
+      view.halo.scale.set((25 / RADIAL) * (1 + wobble * 0.08));
       this.pushTrail(view, gatherer);
       this.drawTrail(view, tint, time);
     }
