@@ -69,8 +69,23 @@ float noise2(vec2 p) {
 }
 
 float caustics(vec2 p) {
-  float n = noise2(p);
-  return pow(1.0 - smoothstep(0.02, 0.16, abs(n - 0.52)), 2.0);
+  p += (vec2(noise2(p * 0.7), noise2(p * 0.7 + 19.0)) - 0.5) * 0.45;
+  vec2 cell = floor(p);
+  vec2 local = fract(p);
+  float nearest = 10.0;
+  float nextNearest = 10.0;
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      vec2 offset = vec2(float(x), float(y));
+      vec2 id = cell + offset;
+      vec2 point = 0.15 + 0.7 * vec2(hash21(id), hash21(id + 37.0));
+      float distanceToPoint = length(offset + point - local);
+      nextNearest = min(nextNearest, max(nearest, distanceToPoint));
+      nearest = min(nearest, distanceToPoint);
+    }
+  }
+  float edge = nextNearest - nearest;
+  return 1.0 - smoothstep(0.01, 0.04, edge);
 }
 
 vec3 tap(vec2 uv) {
@@ -148,11 +163,9 @@ void main(void) {
   float ct = uEffectTime.y;
   float caustic = caustics(cuv + vec2(ct * 0.06, -ct * 0.04));
   if (uLowQuality < 0.5) {
-    caustic += caustics(cuv * 0.73 + vec2(-ct * 0.035, ct * 0.05) + 23.0) * 0.65;
+    caustic += caustics(cuv * 1.37 + vec2(-ct * 0.035, ct * 0.05) + 23.0) * 0.4;
   }
   float depth = clamp(px.y / max(uResolution.y, 1.0), 0.0, 1.0);
-  caustic *= mix(1.0, 0.3, depth);
-  vec3 causticLight = vec3(0.55, 0.9, 0.84) * caustic * uCaustic * uCaustics.x * 0.35;
 
   float shaft = 0.0;
   if (uLowQuality < 0.5) {
@@ -166,12 +179,14 @@ void main(void) {
               clamp(uMurk.x * (0.7 + murk * 0.3), 0.0, 1.0));
   scene = mix(scene, vec3(0.137, 0.502, 0.537), clamp(uMurk.x * (0.03 + depth * 0.10) * (0.65 + murk * 0.35), 0.0, 0.8));
   scene += vec3(0.18, 0.38, 0.4) * shaft * 0.12 * uShafts.x;
-  vec3 color = scene + bloom * uBloom * 1.35 + causticLight;
+  vec3 color = scene + bloom * uBloom * 1.35;
   float sheen = noise2(px * (0.003 / uSheen.y) + vec2(uSheenTime * 0.025, -uSheenTime * 0.015));
   color += vec3(0.12, 0.25, 0.23) * smoothstep(0.58, 0.85, sheen) * uSheen.x * 0.16;
 
   float sunlight = 1.0 - smoothstep(0.0, 1.0, dot(screenUv, vec2(0.8, 0.6)));
   color = mix(color, vec3(0.886, 0.761, 0.478), sunlight * 0.82);
+  vec3 causticLight = mix(vec3(0.78, 1.0, 0.91), vec3(1.0, 0.95, 0.72), sunlight);
+  color += causticLight * caustic * uCaustic * uCaustics.x * 0.55;
 
   float grain = fract(sin(dot(gl_FragCoord.xy + vec2(t * 17.0, t * 9.0), vec2(12.9898, 78.233))) * 43758.5453);
   color += (grain - 0.5) * uGrain;
