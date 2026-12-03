@@ -118,14 +118,12 @@ export class Scene {
     this.trails.blendMode = 'add';
     this.rippleLayer.blendMode = 'add';
     this.seedDrift(worldWidth, worldHeight);
-    this.drawRim(worldWidth, worldHeight);
   }
 
   resizeBackground(worldWidth: number, worldHeight: number): void {
     const background = this.world.children[0] as Sprite;
     background.width = worldWidth;
     background.height = worldHeight;
-    this.drawRim(worldWidth, worldHeight);
   }
 
   setQuality(preset: QualityPreset): void {
@@ -176,8 +174,6 @@ export class Scene {
       this.gathererLayer, this.labelLayer, this.rippleLayer]) {
       layer.visible = !value;
     }
-    const rim = this.world.children.find((child) => child.label === 'rim');
-    if (rim) rim.visible = !value;
   }
 
   recordFeed(x: number, y: number, camera: Camera, screen: ScreenSize): void {
@@ -608,19 +604,6 @@ export class Scene {
         y + (camera.y - centerY) * (1 - item.parallax),
       );
     }
-  }
-
-  private drawRim(worldWidth: number, worldHeight: number): void {
-    let rim = this.world.children.find((child) => child.label === 'rim');
-    if (rim) rim.destroy();
-    const graphic = new Graphics();
-    graphic.label = 'rim';
-    graphic.visible = !this.waterOnly;
-    graphic.rect(18, 18, worldWidth - 36, worldHeight - 36);
-    graphic.stroke({ width: 10, color: 0xb7fff0, alpha: 0.16 });
-    graphic.rect(34, 34, worldWidth - 68, worldHeight - 68);
-    graphic.stroke({ width: 2, color: 0xe7fff8, alpha: 0.18 });
-    this.world.addChild(graphic);
   }
 
   private dropUnused<T>(map: Map<number, T>, seen: Set<number>, destroy: (value: T) => void): void {

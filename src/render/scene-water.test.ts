@@ -41,6 +41,19 @@ function setup() {
   return { scene, internals, state, gatherer, sync, setRipples, camera };
 }
 
+describe('world frame', () => {
+  it('does not add a microscope rim on creation, resize, or water-only toggles', () => {
+    const { scene } = setup();
+    const expectNoRim = () => expect(scene.world.children.some((child) => child.label === 'rim')).toBe(false);
+    expectNoRim();
+    scene.resizeBackground(1200, 800);
+    expectNoRim();
+    scene.setWaterOnly(true);
+    scene.setWaterOnly(false);
+    expectNoRim();
+  });
+});
+
 describe('creature water ripples', () => {
   it('emits wakes only on movement and sends camera-projected rings to the filter', () => {
     const { internals, gatherer, sync, setRipples, camera } = setup();

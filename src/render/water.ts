@@ -167,14 +167,6 @@ void main(void) {
   float sheen = noise2(px * (0.003 / uSheen.y) + vec2(uSheenTime * 0.025, -uSheenTime * 0.015));
   color += vec3(0.12, 0.25, 0.23) * smoothstep(0.58, 0.85, sheen) * uSheen.x * 0.16;
 
-  vec2 vigUv = (screenUv - 0.5) * vec2(aspect, 1.0);
-  float dist = length(vigUv);
-  float vignette = smoothstep(0.96, 0.38, dist);
-  color *= mix(0.12, 1.0, vignette);
-  float ring = smoothstep(0.8, 0.845, dist) * smoothstep(1.02, 0.88, dist);
-  color += ring * vec3(0.62, 0.9, 0.86) * 0.38;
-  color *= 1.0 - smoothstep(0.92, 1.2, dist) * 0.72;
-
   float grain = fract(sin(dot(gl_FragCoord.xy + vec2(t * 17.0, t * 9.0), vec2(12.9898, 78.233))) * 43758.5453);
   color += (grain - 0.5) * uGrain;
 
