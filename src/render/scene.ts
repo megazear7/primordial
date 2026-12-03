@@ -17,7 +17,7 @@ interface GathererView {
 }
 
 interface ColonyView {
-  halo: Sprite;
+  boundary: Graphics;
   body: Sprite;
   nucleus: Sprite;
   spec: Sprite;
@@ -332,13 +332,14 @@ export class Scene {
       seen.add(colony.id);
       const view = this.colonyView(colony);
       const pop = counts.get(colony.id) ?? 0;
-      const diameter = 128 + pop * 14;
+      const diameter = 64 + pop * 24;
       const wobble = Math.sin(time * 1.25 + colony.id);
       const tint = rgbHex(colony.r, colony.g, colony.b);
-      view.halo.position.set(colony.x, colony.y);
-      view.halo.tint = tint;
-      view.halo.scale.set((diameter / RADIAL) * (1 + wobble * 0.035), (diameter / RADIAL) * (1 - wobble * 0.028));
-      view.halo.alpha = 0.2 + Math.min(0.12, pop * 0.008);
+      view.boundary.position.set(colony.x, colony.y);
+      view.boundary.clear()
+        .ellipse(0, 0, diameter * 0.5 * (1 + wobble * 0.035), diameter * 0.5 * (1 - wobble * 0.028))
+        .fill({ color: tint, alpha: 0.12 })
+        .stroke({ color: lerpColor(tint, 0xffffff, 0.5), alpha: 0.9, width: 2 / camera.zoom });
       view.body.position.set(colony.x, colony.y);
       view.body.tint = tint;
       view.body.scale.set((diameter * 0.5) / RADIAL);
@@ -365,7 +366,7 @@ export class Scene {
       view.label.visible = camera.zoom > 0.22;
     }
     this.dropUnused(this.colonies, seen, (view) => {
-      view.halo.destroy();
+      view.boundary.destroy();
       view.body.destroy();
       view.nucleus.destroy();
       view.spec.destroy();
@@ -503,12 +504,11 @@ export class Scene {
   private colonyView(colony: ColonyState): ColonyView {
     let view = this.colonies.get(colony.id);
     if (view) return view;
-    const halo = new Sprite(this.textures.radial);
+    const boundary = new Graphics();
     const body = new Sprite(this.textures.radial);
     const nucleus = new Sprite(this.textures.radial);
     const spec = new Sprite(this.textures.radial);
-    for (const sprite of [halo, body, nucleus, spec]) sprite.anchor.set(0.5);
-    halo.blendMode = 'add';
+    for (const sprite of [body, nucleus, spec]) sprite.anchor.set(0.5);
     spec.blendMode = 'add';
     spec.tint = 0xffffff;
     spec.alpha = 0.7;
@@ -532,10 +532,10 @@ export class Scene {
       },
     });
     label.anchor.set(0.5);
-    this.membraneLayer.addChild(halo);
+    this.membraneLayer.addChild(boundary);
     this.bodyLayer.addChild(body, nucleus, spec);
     this.labelLayer.addChild(label);
-    view = { halo, body, nucleus, spec, label, organelles };
+    view = { boundary, body, nucleus, spec, label, organelles };
     this.colonies.set(colony.id, view);
     return view;
   }

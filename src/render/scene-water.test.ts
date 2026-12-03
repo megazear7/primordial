@@ -1,4 +1,4 @@
-import { Texture } from 'pixi.js';
+import { Graphics, Sprite, Texture } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 import { createWorld } from '../sim/world';
 import type { SimState } from '../sim/types';
@@ -20,6 +20,7 @@ type SceneInternals = {
   ripples: Array<{ kind: string; x: number; y: number }>;
   creatureSnapshots: Map<number, { lastWake: number }>;
   particleTime: number;
+  colonies: Map<number, { boundary: Graphics; body: Sprite; nucleus: Sprite }>;
 };
 
 function setup() {
@@ -64,6 +65,58 @@ describe('world frame', () => {
     scene.setWaterOnly(true);
     scene.setWaterOnly(false);
     expectNoRim();
+  });
+});
+
+describe('colony boundaries', () => {
+  it('sizes each colony from its own gatherers, including empty colonies', () => {
+    const { scene, internals, state, gatherer, camera } = setup();
+    const smallId = state.colonies[0].id;
+    const largeId = smallId + 100;
+    const emptyId = largeId + 100;
+    state.colonies.push(
+      { ...state.colonies[0], id: largeId, x: 700 },
+      { ...state.colonies[0], id: emptyId, x: 300 },
+    );
+    state.gatherers.push(...Array.from({ length: 4 }, (_, index) => ({
+      ...gatherer, id: gatherer.id + index + 100, colonyId: largeId,
+    })));
+    scene.sync(state, camera, 0, { w: 1000, h: 1000 }, 'desktop');
+    const small = internals.colonies.get(smallId)!;
+    const large = internals.colonies.get(largeId)!;
+    const empty = internals.colonies.get(emptyId)!;
+    expect(small.body.scale.x).toBe(88 * 0.5 / 256);
+    expect(large.body.scale.x).toBe(160 * 0.5 / 256);
+    expect(empty.body.scale.x).toBe(64 * 0.5 / 256);
+    expect(large.body.scale.x / small.body.scale.x).toBeGreaterThan(1.8);
+    const nucleusScale = small.nucleus.scale.x;
+
+    state.gatherers.push({ ...gatherer, id: 1000 });
+    scene.sync(state, camera, 0, { w: 1000, h: 1000 }, 'desktop');
+    expect(small.body.scale.x).toBe(112 * 0.5 / 256);
+    expect(large.body.scale.x).toBe(160 * 0.5 / 256);
+    expect(small.nucleus.scale.x).toBe(nucleusScale);
+  });
+
+  it('draws a closed, population-sized edge with a constant screen-space stroke and cleans it up', () => {
+    const { scene, internals, state, camera } = setup();
+    scene.sync(state, camera, 0, { w: 1000, h: 1000 }, 'desktop');
+    const boundary = internals.colonies.get(state.colonies[0].id)!.boundary;
+    expect(boundary).toBeInstanceOf(Graphics);
+    expect(boundary.position.x).toBe(state.colonies[0].x);
+    expect(boundary.position.y).toBe(state.colonies[0].y);
+    const ellipse = vi.spyOn(boundary, 'ellipse');
+    const stroke = vi.spyOn(boundary, 'stroke');
+    camera.zoom = 0.5;
+    scene.sync(state, camera, 1, { w: 1000, h: 1000 }, 'desktop');
+    const wobble = Math.sin(1.25 + state.colonies[0].id);
+    expect(ellipse).toHaveBeenLastCalledWith(0, 0, 44 * (1 + wobble * 0.035), 44 * (1 - wobble * 0.028));
+    expect(stroke).toHaveBeenLastCalledWith(expect.objectContaining({ alpha: 0.9, width: 4 }));
+    expect(boundary.context.instructions).toHaveLength(2);
+    state.colonies = [];
+    scene.sync(state, camera, 2, { w: 1000, h: 1000 }, 'desktop');
+    expect(boundary.destroyed).toBe(true);
+    expect(internals.colonies.size).toBe(0);
   });
 });
 
