@@ -3,7 +3,7 @@ name: Deploy GitHub Pages
 on:
   push:
     branches: [main]
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, closed, edited]
   workflow_dispatch:
 
@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: >-
-    ${{ ((github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.id != github.event.repository.id) ||
+    ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.id != github.event.repository.id) ||
          (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'))
         && format('pages-ineligible-{0}', github.run_id) || 'pages' }}
   cancel-in-progress: false
@@ -20,8 +20,8 @@ concurrency:
 jobs:
   inventory:
     if: >-
-      (github.event_name == 'pull_request_target' || github.ref == 'refs/heads/main') &&
-      (github.event_name != 'pull_request_target' ||
+      (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') &&
+      (github.event_name != 'pull_request' ||
        github.event.pull_request.head.repo.id == github.event.repository.id)
     runs-on: ubuntu-latest
     outputs:
