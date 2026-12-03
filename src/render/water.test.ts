@@ -21,6 +21,16 @@ type WaterInternals = {
 };
 
 describe('water filter', () => {
+  it('does not shade screen edges or draw a microscope eyepiece ring', () => {
+    new WaterFilter();
+    expect(shader.fragment).not.toContain('vec2 vigUv');
+    expect(shader.fragment).not.toContain('float vignette');
+    expect(shader.fragment).not.toContain('mix(0.12, 1.0, vignette)');
+    expect(shader.fragment).not.toContain('float ring =');
+    expect(shader.fragment).not.toContain('ring * vec3(0.62, 0.9, 0.86)');
+    expect(shader.fragment).not.toContain('smoothstep(0.92, 1.2, dist)');
+  });
+
   it('uses the padded filter origin and logical pooled-texture size for screen-space rings', () => {
     new WaterFilter();
     expect(shader.fragment).toContain('uv * uInputSize.xy + uOutputFrame.xy');
