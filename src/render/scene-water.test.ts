@@ -20,7 +20,7 @@ type SceneInternals = {
   ripples: Array<{ kind: string; x: number; y: number }>;
   creatureSnapshots: Map<number, { lastWake: number }>;
   particleTime: number;
-  colonies: Map<number, { boundary: Graphics; body: Sprite; nucleus: Sprite }>;
+  colonies: Map<number, { boundary: Graphics; label: { text: string }; lobes: Sprite[] }>;
 };
 
 function setup() {
@@ -85,17 +85,14 @@ describe('colony boundaries', () => {
     const small = internals.colonies.get(smallId)!;
     const large = internals.colonies.get(largeId)!;
     const empty = internals.colonies.get(emptyId)!;
-    expect(small.body.scale.x).toBe(88 * 0.5 / 256);
-    expect(large.body.scale.x).toBe(160 * 0.5 / 256);
-    expect(empty.body.scale.x).toBe(64 * 0.5 / 256);
-    expect(large.body.scale.x / small.body.scale.x).toBeGreaterThan(1.8);
-    const nucleusScale = small.nucleus.scale.x;
-
-    state.gatherers.push({ ...gatherer, id: 1000 });
+    expect(small.label.text).toBe('1');
+    expect(large.label.text).toBe('4');
+    expect(empty.label.text).toBe('0');
+    expect(parseInt(large.label.text)).toBeGreaterThan(parseInt(small.label.text) * 1.8);
+    state.gatherers.push({ ...gatherer, id: 1000, colonyId: largeId });
     scene.sync(state, camera, 0, { w: 1000, h: 1000 }, 'desktop');
-    expect(small.body.scale.x).toBe(112 * 0.5 / 256);
-    expect(large.body.scale.x).toBe(160 * 0.5 / 256);
-    expect(small.nucleus.scale.x).toBe(nucleusScale);
+    expect(small.label.text).toBe('1');
+    expect(large.label.text).toBe('5');
   });
 
   it('draws a closed, population-sized edge with a constant screen-space stroke and cleans it up', () => {

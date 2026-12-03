@@ -252,6 +252,7 @@ function fillNutrients(state: SimState, count: number): void {
       phaseSeed: randomOf(state) * Math.PI * 2,
       radius: 7,
       alive: true,
+      deliverFadeTicks: 0,
     });
   }
 }
@@ -313,19 +314,29 @@ function integrate(state: SimState, index: Index): void {
     gatherer.y = clamp(gatherer.y + velocity.y, WORLD_MARGIN, h - WORLD_MARGIN);
   }
 
-  const t = state.tick * 0.016;
   for (const nutrient of state.nutrients) {
     if (!nutrient.alive) continue;
+    const t = state.tick * 0.016;
     if (nutrient.carrierId != null) {
       const carrier = index.gathererById.get(nutrient.carrierId);
       if (carrier && carrier.alive) {
-        nutrient.x = carrier.x;
-        nutrient.y = carrier.y;
+        const speed = Math.hypot(carrier.vx, carrier.vy);
+        const angle = speed > 0.08 ? Math.atan2(carrier.vy, carrier.vx) : 0;
+        const tailOffset = 14;
+        nutrient.x = carrier.x - Math.cos(angle) * tailOffset;
+        nutrient.y = carrier.y - Math.sin(angle) * tailOffset;
         nutrient.vx = 0;
         nutrient.vy = 0;
         continue;
       }
       nutrient.carrierId = null;
+    }
+    if (nutrient.deliverFadeTicks > 0) {
+      nutrient.deliverFadeTicks -= 1;
+      if (nutrient.deliverFadeTicks <= 0) {
+        nutrient.alive = false;
+      }
+      continue;
     }
     const flowX =
       Math.sin(nutrient.y * 0.0021 + t * 0.23 + nutrient.phaseSeed) * 0.42 +
@@ -388,10 +399,12 @@ function resolve(state: SimState, index: Index, onFeed?: (x: number, y: number) 
         if (distance(gatherer.x, gatherer.y, drop.x, drop.y) <= gatherer.radius + drop.radius) {
           if (nutrient.phase !== 'rotten') colony.food += nutrient.food;
           onFeed?.(gatherer.x, gatherer.y);
-          nutrient.alive = false;
           nutrient.carrierId = null;
           nutrient.reservedBy = null;
           gatherer.carryingId = null;
+          nutrient.deliverFadeTicks = 600;
+          nutrient.vx = 0;
+          nutrient.vy = 0;
           assignTask(state, gatherer, index);
         }
       }
@@ -493,6 +506,7 @@ function major(state: SimState, index: Index): void {
       phaseSeed: randomOf(state) * Math.PI * 2,
       radius: 7,
       alive: true,
+      deliverFadeTicks: 0,
     });
   }
 }
@@ -639,6 +653,7 @@ function randomFreeNutrient(state: SimState, gathererId: number): NutrientState 
 function isFree(nutrient: NutrientState, gathererId: number): boolean {
   if (!nutrient.alive || nutrient.phase === 'rotten' || nutrient.carrierId != null) return false;
   if (nutrient.reservedBy != null && nutrient.reservedBy !== gathererId) return false;
+  if (nutrient.deliverFadeTicks > 0) return false;
   return true;
 }
 
