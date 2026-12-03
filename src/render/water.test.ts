@@ -88,7 +88,24 @@ describe('water filter', () => {
     expect(shader.fragment).toContain('vec2 world = (px - uResolution * 0.5) / uCamera.z + uCamera.xy');
     expect(shader.fragment).toContain('vec2 cuv = world * (0.008 / uCaustics.y)');
     expect(shader.fragment).toContain('caustics(cuv +');
-    expect(shader.fragment).toContain('caustics(cuv * 0.73 +');
+    expect(shader.fragment).toContain('caustics(cuv * 1.37 +');
+    for (const [x, y, zoom] of [[1234, 987, 2], [1400, 987, 0.5]]) {
+      const world = [1500, 1100];
+      const resolution = [800, 600];
+      const px = world.map((coordinate, axis) => (coordinate - [x, y][axis]) * zoom + resolution[axis] * 0.5);
+      expect(px.map((coordinate, axis) => (coordinate - resolution[axis] * 0.5) / zoom + [x, y][axis])).toEqual(world);
+    }
+  });
+
+  it('draws narrow cellular edges as a bright web with warm sunlight', () => {
+    new WaterFilter();
+    const pattern = shader.fragment.slice(shader.fragment.indexOf('float caustics('), shader.fragment.indexOf('vec3 tap('));
+    expect(pattern).toContain('float edge = nextNearest - nearest');
+    expect(pattern).toContain('1.0 - smoothstep(0.01, 0.04, edge)');
+    expect(pattern).not.toContain('abs(n - 0.52)');
+    expect(shader.fragment).not.toContain('caustic *= mix(1.0, 0.3, depth)');
+    expect(shader.fragment).toContain('mix(vec3(0.78, 1.0, 0.91), vec3(1.0, 0.95, 0.72), sunlight)');
+    expect(shader.fragment).toContain('color += causticLight * caustic * uCaustic * uCaustics.x');
   });
 
   it('integrates speed and reduced motion without changing phase on setting changes', () => {
