@@ -1,54 +1,79 @@
 name: Deploy GitHub Pages
 
+# Every run executes from main so the github-pages environment accepts the
+# deployment. PR events reach this workflow through workflow_run from
+# "PR Preview Request"; the schedule catches PR runs held for approval.
+
 on:
   push:
     branches: [main]
-  pull_request:
-    types: [opened, synchronize, reopened, closed, edited]
+  workflow_run:
+    workflows: [PR Preview Request]
+    types: [requested, completed]
+  schedule:
+    - cron: '*/10 * * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: >-
-    ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.id != github.event.repository.id) ||
-         (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'))
-        && format('pages-ineligible-{0}', github.run_id) || 'pages' }}
+  group: ${{ github.ref == 'refs/heads/main' && 'pages' || format('pages-ineligible-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
   inventory:
-    if: >-
-      (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') &&
-      (github.event_name != 'pull_request' ||
-       github.event.pull_request.head.repo.id == github.event.repository.id)
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
+      main: ${{ steps.prs.outputs.main }}
       previews: ${{ steps.prs.outputs.result }}
       count: ${{ steps.prs.outputs.count }}
+      stale: ${{ steps.prs.outputs.stale }}
     steps:
       - name: Find open same-repository PRs
         id: prs
         uses: actions/github-script@v7
         with:
           script: |
+            const { data: branch } = await github.rest.repos.getBranch({ ...context.repo, branch: 'main' });
+            const main = branch.commit.sha;
             const pulls = await github.paginate(github.rest.pulls.list, {
               ...context.repo, state: 'open', per_page: 100
             });
             const previews = pulls
               .filter(pr => pr.head.repo && pr.head.repo.id === context.payload.repository.id)
-              .map(pr => ({ number: pr.number, sha: pr.head.sha }));
+              .map(pr => ({ number: pr.number, sha: pr.head.sha }))
+              .sort((a, b) => a.number - b.number);
+            core.setOutput('main', main);
             core.setOutput('count', String(previews.length));
+
+            let stale = true;
+            if (context.eventName === 'schedule' || context.eventName === 'workflow_run') {
+              const url = `https://${context.repo.owner}.github.io/${context.repo.repo}/pr-preview/manifest.json?run=${context.runId}`;
+              try {
+                const response = await fetch(url, { cache: 'no-store' });
+                if (response.ok) {
+                  const deployed = await response.json();
+                  const key = list => JSON.stringify((list || []).map(p => [p.number, p.sha]));
+                  stale = deployed.main !== main || key(deployed.previews) !== key(previews);
+                }
+              } catch (error) {
+                core.info(`Could not read ${url}: ${error.message}`);
+              }
+            }
+            core.info(stale ? 'Deployment is out of date.' : 'Deployment already matches main and open PRs.');
+            core.setOutput('stale', String(stale));
             return previews;
 
   production:
     needs: inventory
+    if: needs.inventory.outputs.stale == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ needs.inventory.outputs.main }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -66,7 +91,7 @@ jobs:
 
   preview:
     needs: inventory
-    if: needs.inventory.outputs.count != '0'
+    if: needs.inventory.outputs.stale == 'true' && needs.inventory.outputs.count != '0'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -75,7 +100,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ needs.inventory.outputs.main }}
           fetch-depth: 0
           persist-credentials: false
       - name: Apply PR to current main
@@ -131,6 +156,9 @@ jobs:
           path: previews
       - name: Assemble Pages artifact
         id: assemble
+        env:
+          MAIN_SHA: ${{ needs.inventory.outputs.main }}
+          PREVIEWS: ${{ needs.inventory.outputs.previews }}
         run: |
           mkdir -p site/pr-preview
           shopt -s nullglob
@@ -141,6 +169,9 @@ jobs:
             published+=("$number")
           done
           echo "previews=${published[*]}" >> "$GITHUB_OUTPUT"
+          jq -n --arg main "$MAIN_SHA" --argjson previews "$PREVIEWS" --arg published "${published[*]}" \
+            '($published | split(" ")) as $ok | {main: $main, previews: [$previews[] | . + {published: ((.number | tostring) as $n | $ok | any(. == $n))}]}' \
+            > site/pr-preview/manifest.json
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
