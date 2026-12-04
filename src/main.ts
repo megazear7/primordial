@@ -1,6 +1,6 @@
 import { Application } from 'pixi.js';
 import './style.css';
-import { classifyLayout, defaultZoom, orientationFor, readLayoutHints } from './layout';
+import { classifyLayout, defaultZoom, orientationFor, readLayoutHints, usePhoneWater } from './layout';
 import type { LayoutMode } from './layout';
 import { Camera } from './render/camera';
 import { frameTiming } from './render/frame-timing';
@@ -108,11 +108,13 @@ async function boot(root: HTMLElement): Promise<void> {
   });
 
   const frame = () => {
-    layout = classifyLayout(window.innerWidth, window.innerHeight, readLayoutHints());
+    const hints = readLayoutHints();
+    layout = classifyLayout(window.innerWidth, window.innerHeight, hints);
     document.documentElement.dataset.layout = layout;
     document.documentElement.dataset.orientation = orientationFor(window.innerWidth, window.innerHeight);
     if (!cameraTouched) camera.zoom = defaultZoom(window.innerWidth, window.innerHeight, layout);
     camera.setViewport(screenOf());
+    water.setPhoneMode(usePhoneWater(layout, hints));
     applyQuality(app, scene, water);
   };
 

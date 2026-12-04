@@ -18,6 +18,10 @@ export function classifyLayout(width: number, height: number, hints: LayoutHints
   return 'desktop';
 }
 
+export function usePhoneWater(layout: LayoutMode, hints: LayoutHints): boolean {
+  return layout === 'phone' && hints.coarsePointer;
+}
+
 export function orientationFor(width: number, height: number): Orientation {
   return height >= width ? 'portrait' : 'landscape';
 }

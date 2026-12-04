@@ -21,7 +21,7 @@ type SceneInternals = {
   ripples: Array<{ kind: string; x: number; y: number }>;
   creatureSnapshots: Map<number, { lastWake: number }>;
   particleTime: number;
-  colonies: Map<number, { boundary: Graphics; label: { text: string }; lobes: Sprite[] }>;
+  colonies: Map<number, { boundary: Graphics; label: { text: string; visible: boolean }; lobes: Sprite[] }>;
   gatherers: Map<number, { body: Sprite; halo: Sprite }>;
 };
 
@@ -91,10 +91,15 @@ describe('colony boundaries', () => {
     expect(large.label.text).toBe('4');
     expect(empty.label.text).toBe('0');
     expect(parseInt(large.label.text)).toBeGreaterThan(parseInt(small.label.text) * 1.8);
+    expect(small.label.visible).toBe(false);
+    expect(large.label.visible).toBe(false);
+    expect(empty.label.visible).toBe(false);
     state.gatherers.push({ ...gatherer, id: 1000, colonyId: largeId });
     scene.sync(state, camera, 0, { w: 1000, h: 1000 }, 'desktop');
     expect(small.label.text).toBe('1');
     expect(large.label.text).toBe('5');
+    expect(small.label.visible).toBe(false);
+    expect(large.label.visible).toBe(false);
   });
 
   describe('gatherer size', () => {
