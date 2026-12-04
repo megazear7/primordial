@@ -14,7 +14,7 @@ export function distance(ax: number, ay: number, bx: number, by: number): number
 }
 
 export function colonyRadius(population: number): number {
-  return (64 + population * 24) / 18;
+  return (64 + population * 24) / 9;
 }
 
 /**

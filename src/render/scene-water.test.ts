@@ -126,8 +126,8 @@ describe('colony boundaries', () => {
     const stroke = vi.spyOn(boundary, 'stroke');
     camera.zoom = 0.5;
     scene.sync(state, camera, 1, { w: 1000, h: 1000 }, 'desktop');
-    expect(circle).toHaveBeenLastCalledWith(0, 0, (64 + 24) / 18);
-    expect(colonyRadius(1)).toBeCloseTo(((64 + 24) / 6) / 3);
+    expect(circle).toHaveBeenLastCalledWith(0, 0, (64 + 24) / 9);
+    expect(colonyRadius(1)).toBeCloseTo(((64 + 24) / 18) * 2);
     expect(fill).toHaveBeenLastCalledWith(expect.objectContaining({ alpha: 0.85 }));
     expect(stroke).toHaveBeenLastCalledWith(expect.objectContaining({ alpha: 0.9, width: 4 }));
     expect(boundary.context.instructions).toHaveLength(2);

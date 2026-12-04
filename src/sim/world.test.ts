@@ -124,7 +124,7 @@ describe('primordial simulation', () => {
     nutrient.carrierId = carrier.id;
     nutrient.phase = 'ripe';
     nutrient.food = 16;
-    const radius = (64 + population * 24) / 18;
+    const radius = (64 + population * 24) / 9;
     expect(colonyRadius(population)).toBeCloseTo(radius);
     carrier.x = colony.x + radius + 0.01;
     stepWorld(state);
