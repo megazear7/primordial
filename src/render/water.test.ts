@@ -21,6 +21,7 @@ type WaterInternals = {
   uniforms: {
     uEffectTime: Float32Array; uSheenTime: number; uTime: number; uCamera: Float32Array;
     uPhone: number; uAberration: number;
+    uFlow: Float32Array; uCaustics: Float32Array; uShafts: Float32Array; uMurk: Float32Array; uSheen: Float32Array;
   };
 };
 
@@ -43,6 +44,32 @@ describe('water filter', () => {
     expect(uniforms.uPhone).toBe(0);
     expect(uniforms.uAberration).toBe(QUALITY_PRESETS.medium.aberration);
     expect(water.filter.resolution).toBe(1);
+  });
+
+  it('remaps only caustics settings when sending them to the shader', () => {
+    const water = new WaterFilter();
+    const uniforms = (water as unknown as WaterInternals).uniforms;
+    const settings = defaultWaterSettings();
+    water.setSettings(settings);
+    expect(uniforms.uCaustics[0]).toBeCloseTo(0.15);
+    expect(uniforms.uCaustics[1]).toBe(0.5);
+    expect(uniforms.uCaustics[2]).toBe(1);
+    expect(settings.caustics).toEqual({ strength: 1, scale: 1, speed: 1 });
+
+    settings.caustics = { strength: 2, scale: 2, speed: 0.25 };
+    for (const effect of ['flow', 'shafts', 'murk', 'sheen'] as const) {
+      settings[effect] = { strength: 2, scale: 0.5, speed: 0.25 };
+    }
+    water.setSettings(settings);
+    expect(uniforms.uCaustics[0]).toBeCloseTo(0.3);
+    expect(uniforms.uCaustics[1]).toBe(1);
+    expect(uniforms.uCaustics[2]).toBe(0.25);
+    for (const uniform of [uniforms.uFlow, uniforms.uShafts, uniforms.uMurk, uniforms.uSheen]) {
+      expect([...uniform]).toEqual([2, 0.5, 0.25]);
+    }
+    settings.caustics = { strength: 0, scale: 0.25, speed: 2 };
+    water.setSettings(settings);
+    expect([...uniforms.uCaustics]).toEqual([0, 0.125, 2]);
   });
 
   it('uses shallow teal murk without the strong dark depth mix', () => {

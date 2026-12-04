@@ -35,8 +35,10 @@ describe('water settings', () => {
     vi.stubGlobal('localStorage', storage);
     const settings = defaultWaterSettings();
     settings.sheen.strength = 1.5;
+    settings.caustics = { strength: 2, scale: 0.5, speed: 0.25 };
     saveWaterSettings(settings);
     expect(loadWaterSettings()).toEqual(settings);
+    expect(JSON.parse(values.get('primordial.water')!).caustics).toEqual(settings.caustics);
     values.set('primordial.water', '{oops');
     expect(loadWaterSettings()).toEqual(defaultWaterSettings());
     storage.getItem.mockImplementation(() => { throw new Error('denied'); });

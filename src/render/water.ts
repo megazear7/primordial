@@ -323,12 +323,12 @@ export class WaterFilter {
   setSettings(settings: WaterSettings): void {
     for (const [uniform, effect] of [
       [this.uniforms.uFlow, settings.flow],
-      [this.uniforms.uCaustics, settings.caustics],
       [this.uniforms.uShafts, settings.shafts],
       [this.uniforms.uMurk, settings.murk],
       [this.uniforms.uSheen, settings.sheen],
     ] as const) {
       uniform.set([effect.strength, effect.scale, effect.speed]);
     }
+    this.uniforms.uCaustics.set([settings.caustics.strength * 0.15, settings.caustics.scale * 0.5, settings.caustics.speed]);
   }
 }
