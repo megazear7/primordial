@@ -1,6 +1,6 @@
 import { BlurFilter, Container, Graphics, Sprite, Text } from 'pixi.js';
 import type { LayoutMode } from '../layout';
-import { lerpColor, rgbHex } from '../sim/math';
+import { colonyRadius, lerpColor, rgbHex } from '../sim/math';
 import type { ColonyState, GathererState, SimState } from '../sim/types';
 import { foodRange } from '../sim/world';
 import type { Camera, ScreenSize } from './camera';
@@ -198,12 +198,13 @@ export class Scene {
 
     const counts = new Map<number, number>();
     for (const gatherer of state.gatherers) {
+      if (!gatherer.alive) continue;
       counts.set(gatherer.colonyId, (counts.get(gatherer.colonyId) ?? 0) + 1);
     }
     const { max } = foodRange(state);
     const labelPx = layout === 'tv' ? 28 : layout === 'phone' ? 13 : 16;
 
-    this.syncColonies(state, counts, time, camera, labelPx);
+    this.syncColonies(state, counts, camera, labelPx);
     this.syncVacuoles(state, time);
     this.syncNutrients(state, time, max, camera, screen);
     this.syncGatherers(state, time, camera, screen);
@@ -320,7 +321,6 @@ export class Scene {
   private syncColonies(
     state: SimState,
     counts: Map<number, number>,
-    time: number,
     camera: Camera,
     labelPx: number,
   ): void {
@@ -329,13 +329,12 @@ export class Scene {
       seen.add(colony.id);
       const view = this.colonyView(colony);
       const pop = counts.get(colony.id) ?? 0;
-      const diameter = 64 + pop * 24;
-      const wobble = Math.sin(time * 1.25 + colony.id);
+      const radius = colonyRadius(pop);
       const tint = rgbHex(colony.r, colony.g, colony.b);
       view.boundary.position.set(colony.x, colony.y);
       view.boundary.clear()
-        .ellipse(0, 0, diameter * 0.5 * (1 + wobble * 0.035), diameter * 0.5 * (1 - wobble * 0.028))
-        .fill({ color: tint, alpha: 0.12 })
+        .circle(0, 0, radius)
+        .fill({ color: tint, alpha: 0.85 })
         .stroke({ color: lerpColor(tint, 0xffffff, 0.5), alpha: 0.9, width: 2 / camera.zoom });
       const foodText = Math.floor(colony.food).toString();
       const popText = pop.toString();

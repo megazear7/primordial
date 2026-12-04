@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { colonyRadius } from './math';
 import { deserialize, serialize } from './serialize';
 import { foodRange, createWorld, nutrientCap, stepWorld, villagerCost } from './world';
 import type { SimState } from './types';
@@ -101,6 +102,65 @@ describe('primordial simulation', () => {
     expect(state.nutrients).toHaveLength(1);
     expect(state.nutrients[0].carrierId).toBeNull();
     expect(state.nutrients[0].deliverFadeTicks).toBeGreaterThan(0);
+  });
+
+  it.each([1, 4])('delivers at the outer colony edge for population %i', (population) => {
+    const state = smallWorld(11);
+    const colony = state.colonies[0];
+    const gatherer = state.gatherers.find((item) => item.colonyId === colony.id)!;
+    const nutrient = state.nutrients[0];
+    state.gatherers = Array.from({ length: population }, (_, i) => ({
+      ...gatherer, id: gatherer.id + i * 1000, x: colony.x, y: colony.y,
+    }));
+    const carrier = state.gatherers[0];
+    state.nutrients = [nutrient];
+    state.vacuoles = [];
+    colony.food = 0;
+    colony.genes.villagerAgility = 0;
+    colony.genes.villagerMaxSpeed = 0;
+    carrier.vx = carrier.vy = 0;
+    carrier.carryingId = nutrient.id;
+    carrier.task = { type: 'return' };
+    nutrient.carrierId = carrier.id;
+    nutrient.phase = 'ripe';
+    nutrient.food = 16;
+    const radius = (64 + population * 24) / 9;
+    expect(colonyRadius(population)).toBeCloseTo(radius);
+    carrier.x = colony.x + radius + 0.01;
+    stepWorld(state);
+    expect(colony.food).toBe(0);
+    expect(carrier.carryingId).toBe(nutrient.id);
+
+    carrier.x = colony.x + radius - 0.01;
+    stepWorld(state);
+    expect(colony.food).toBe(16);
+    expect(carrier.carryingId).toBeNull();
+    expect(nutrient.x).toBe(carrier.x);
+    expect(nutrient.y).toBe(carrier.y);
+    expect(nutrient.deliverFadeTicks).toBeGreaterThan(0);
+  });
+
+  it('preserves delivery to the nearest vacuole', () => {
+    const state = smallWorld(11);
+    const colony = state.colonies[0];
+    const gatherer = state.gatherers.find((item) => item.colonyId === colony.id)!;
+    const nutrient = state.nutrients[0];
+    state.gatherers = [gatherer];
+    state.nutrients = [nutrient];
+    state.vacuoles = [{ id: 10000, colonyId: colony.id, x: colony.x + 200, y: colony.y, radius: 20, alive: true }];
+    colony.food = 0;
+    colony.genes.villagerAgility = colony.genes.villagerMaxSpeed = 0;
+    gatherer.x = colony.x + 200 + 20 + gatherer.radius;
+    gatherer.y = colony.y;
+    gatherer.vx = gatherer.vy = 0;
+    gatherer.carryingId = nutrient.id;
+    gatherer.task = { type: 'return' };
+    nutrient.carrierId = gatherer.id;
+    nutrient.phase = 'ripe';
+    nutrient.food = 16;
+    stepWorld(state);
+    expect(colony.food).toBe(16);
+    expect(gatherer.carryingId).toBeNull();
   });
 
   it('spends colony food to birth another gatherer', () => {
