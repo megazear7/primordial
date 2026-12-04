@@ -402,6 +402,10 @@ function resolve(state: SimState, index: Index, onFeed?: (x: number, y: number) 
           nutrient.carrierId = null;
           nutrient.reservedBy = null;
           gatherer.carryingId = null;
+          if (drop.isColony) {
+            nutrient.x = gatherer.x;
+            nutrient.y = gatherer.y;
+          }
           nutrient.deliverFadeTicks = 600;
           nutrient.vx = 0;
           nutrient.vy = 0;
@@ -670,16 +674,17 @@ function nearestDrop(
   gatherer: GathererState,
   colony: ColonyState,
   index: Index,
-): { x: number; y: number; radius: number } {
+): { x: number; y: number; radius: number; isColony: boolean } {
   let best = {
     x: colony.x,
     y: colony.y,
     radius: colonyRadius(index.gatherersByColony.get(colony.id)?.length ?? 0),
+    isColony: true,
     d: distance(gatherer.x, gatherer.y, colony.x, colony.y),
   };
   for (const vacuole of index.vacuolesByColony.get(colony.id) ?? []) {
     const d = distance(gatherer.x, gatherer.y, vacuole.x, vacuole.y);
-    if (d < best.d) best = { x: vacuole.x, y: vacuole.y, radius: vacuole.radius + gatherer.radius, d };
+    if (d < best.d) best = { x: vacuole.x, y: vacuole.y, radius: vacuole.radius + gatherer.radius, isColony: false, d };
   }
   return best;
 }

@@ -135,6 +135,8 @@ describe('primordial simulation', () => {
     stepWorld(state);
     expect(colony.food).toBe(16);
     expect(carrier.carryingId).toBeNull();
+    expect(nutrient.x).toBe(carrier.x);
+    expect(nutrient.y).toBe(carrier.y);
     expect(nutrient.deliverFadeTicks).toBeGreaterThan(0);
   });
 
