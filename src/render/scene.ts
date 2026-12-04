@@ -1,6 +1,6 @@
 import { BlurFilter, Container, Graphics, Sprite, Text } from 'pixi.js';
 import type { LayoutMode } from '../layout';
-import { colonyCenterRadius, lerpColor, rgbHex } from '../sim/math';
+import { colonyRadius, lerpColor, rgbHex } from '../sim/math';
 import type { ColonyState, GathererState, SimState } from '../sim/types';
 import { foodRange } from '../sim/world';
 import type { Camera, ScreenSize } from './camera';
@@ -329,7 +329,7 @@ export class Scene {
       seen.add(colony.id);
       const view = this.colonyView(colony);
       const pop = counts.get(colony.id) ?? 0;
-      const radius = colonyCenterRadius(pop);
+      const radius = colonyRadius(pop);
       const tint = rgbHex(colony.r, colony.g, colony.b);
       view.boundary.position.set(colony.x, colony.y);
       view.boundary.clear()

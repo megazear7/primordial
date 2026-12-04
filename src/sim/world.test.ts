@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { colonyCenterRadius } from './math';
+import { colonyRadius } from './math';
 import { deserialize, serialize } from './serialize';
 import { foodRange, createWorld, nutrientCap, stepWorld, villagerCost } from './world';
 import type { SimState } from './types';
@@ -104,7 +104,7 @@ describe('primordial simulation', () => {
     expect(state.nutrients[0].deliverFadeTicks).toBeGreaterThan(0);
   });
 
-  it.each([1, 4])('delivers at the solid center edge for population %i', (population) => {
+  it.each([1, 4])('delivers at the outer colony edge for population %i', (population) => {
     const state = smallWorld(11);
     const colony = state.colonies[0];
     const gatherer = state.gatherers.find((item) => item.colonyId === colony.id)!;
@@ -124,13 +124,14 @@ describe('primordial simulation', () => {
     nutrient.carrierId = carrier.id;
     nutrient.phase = 'ripe';
     nutrient.food = 16;
-    const radius = colonyCenterRadius(population);
+    const radius = (64 + population * 24) / 18;
+    expect(colonyRadius(population)).toBeCloseTo(radius);
     carrier.x = colony.x + radius + 0.01;
     stepWorld(state);
     expect(colony.food).toBe(0);
     expect(carrier.carryingId).toBe(nutrient.id);
 
-    carrier.x = colony.x + radius;
+    carrier.x = colony.x + radius - 0.01;
     stepWorld(state);
     expect(colony.food).toBe(16);
     expect(carrier.carryingId).toBeNull();

@@ -1,4 +1,4 @@
-import { clamp, colonyCenterRadius, distance, steer } from './math';
+import { clamp, colonyRadius, distance, steer } from './math';
 import { hslToRgb } from './math';
 import { randomOf } from './rng';
 import type {
@@ -674,7 +674,7 @@ function nearestDrop(
   let best = {
     x: colony.x,
     y: colony.y,
-    radius: colonyCenterRadius(index.gatherersByColony.get(colony.id)?.length ?? 0),
+    radius: colonyRadius(index.gatherersByColony.get(colony.id)?.length ?? 0),
     d: distance(gatherer.x, gatherer.y, colony.x, colony.y),
   };
   for (const vacuole of index.vacuolesByColony.get(colony.id) ?? []) {

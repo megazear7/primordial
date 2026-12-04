@@ -13,8 +13,8 @@ export function distance(ax: number, ay: number, bx: number, by: number): number
   return Math.hypot(dx, dy);
 }
 
-export function colonyCenterRadius(population: number): number {
-  return (64 + population * 24) / 6;
+export function colonyRadius(population: number): number {
+  return (64 + population * 24) / 18;
 }
 
 /**
