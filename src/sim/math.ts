@@ -13,6 +13,10 @@ export function distance(ax: number, ay: number, bx: number, by: number): number
   return Math.hypot(dx, dy);
 }
 
+export function colonyCenterRadius(population: number): number {
+  return (64 + population * 24) / 6;
+}
+
 /**
  * Move `d` units from p1 toward p2. Lands on p2 when the points are closer than d.
  * This is the old village `pointAlong`.

@@ -1,4 +1,4 @@
-import { clamp, distance, steer } from './math';
+import { clamp, colonyCenterRadius, distance, steer } from './math';
 import { hslToRgb } from './math';
 import { randomOf } from './rng';
 import type {
@@ -396,7 +396,7 @@ function resolve(state: SimState, index: Index, onFeed?: (x: number, y: number) 
         assignTask(state, gatherer, index);
       } else {
         const drop = nearestDrop(gatherer, colony, index);
-        if (distance(gatherer.x, gatherer.y, drop.x, drop.y) <= gatherer.radius + drop.radius) {
+        if (distance(gatherer.x, gatherer.y, drop.x, drop.y) <= drop.radius) {
           if (nutrient.phase !== 'rotten') colony.food += nutrient.food;
           onFeed?.(gatherer.x, gatherer.y);
           nutrient.carrierId = null;
@@ -674,12 +674,12 @@ function nearestDrop(
   let best = {
     x: colony.x,
     y: colony.y,
-    radius: colony.radius,
+    radius: colonyCenterRadius(index.gatherersByColony.get(colony.id)?.length ?? 0),
     d: distance(gatherer.x, gatherer.y, colony.x, colony.y),
   };
   for (const vacuole of index.vacuolesByColony.get(colony.id) ?? []) {
     const d = distance(gatherer.x, gatherer.y, vacuole.x, vacuole.y);
-    if (d < best.d) best = { x: vacuole.x, y: vacuole.y, radius: vacuole.radius, d };
+    if (d < best.d) best = { x: vacuole.x, y: vacuole.y, radius: vacuole.radius + gatherer.radius, d };
   }
   return best;
 }

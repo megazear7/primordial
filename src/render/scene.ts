@@ -1,6 +1,6 @@
 import { BlurFilter, Container, Graphics, Sprite, Text } from 'pixi.js';
 import type { LayoutMode } from '../layout';
-import { lerpColor, rgbHex } from '../sim/math';
+import { colonyCenterRadius, lerpColor, rgbHex } from '../sim/math';
 import type { ColonyState, GathererState, SimState } from '../sim/types';
 import { foodRange } from '../sim/world';
 import type { Camera, ScreenSize } from './camera';
@@ -198,12 +198,13 @@ export class Scene {
 
     const counts = new Map<number, number>();
     for (const gatherer of state.gatherers) {
+      if (!gatherer.alive) continue;
       counts.set(gatherer.colonyId, (counts.get(gatherer.colonyId) ?? 0) + 1);
     }
     const { max } = foodRange(state);
     const labelPx = layout === 'tv' ? 28 : layout === 'phone' ? 13 : 16;
 
-    this.syncColonies(state, counts, time, camera, labelPx);
+    this.syncColonies(state, counts, camera, labelPx);
     this.syncVacuoles(state, time);
     this.syncNutrients(state, time, max, camera, screen);
     this.syncGatherers(state, time, camera, screen);
@@ -320,7 +321,6 @@ export class Scene {
   private syncColonies(
     state: SimState,
     counts: Map<number, number>,
-    time: number,
     camera: Camera,
     labelPx: number,
   ): void {
@@ -329,18 +329,17 @@ export class Scene {
       seen.add(colony.id);
       const view = this.colonyView(colony);
       const pop = counts.get(colony.id) ?? 0;
-      const diameter = 64 + pop * 24;
-      const wobble = Math.sin(time * 1.25 + colony.id);
+      const radius = colonyCenterRadius(pop);
       const tint = rgbHex(colony.r, colony.g, colony.b);
       view.boundary.position.set(colony.x, colony.y);
       view.boundary.clear()
-        .ellipse(0, 0, diameter * 0.5 * (1 + wobble * 0.035), diameter * 0.5 * (1 - wobble * 0.028))
+        .circle(0, 0, radius)
         .fill({ color: tint, alpha: 0.85 })
         .stroke({ color: lerpColor(tint, 0xffffff, 0.5), alpha: 0.9, width: 2 / camera.zoom });
       const foodText = Math.floor(colony.food).toString();
       const popText = pop.toString();
       if (view.label.text !== popText) view.label.text = popText;
-      view.label.position.set(colony.x, colony.y + diameter * 0.15);
+      view.label.position.set(colony.x, colony.y + radius * 0.3);
       view.label.scale.set(labelPx / 48 / camera.zoom);
       view.label.visible = camera.zoom > 0.22;
     }
@@ -426,7 +425,7 @@ export class Scene {
       if (speed > 0.08) view.angle = Math.atan2(gatherer.vy, gatherer.vx);
       const wobble = Math.sin(time * 7.2 + gatherer.id * 1.7);
       const tint = colors.get(gatherer.colonyId) ?? 0xb6fff0;
-      const base = 30 / this.textures.body.width;
+      const base = 40 / this.textures.body.width;
       view.body.position.set(gatherer.x, gatherer.y);
       view.body.rotation = view.angle;
       view.body.tint = tint;
@@ -434,7 +433,7 @@ export class Scene {
       view.halo.position.set(gatherer.x, gatherer.y);
       view.halo.tint = tint;
       view.halo.alpha = 0.45 + wobble * 0.08;
-      view.halo.scale.set((25 / RADIAL) * (1 + wobble * 0.08));
+      view.halo.scale.set((34 / RADIAL) * (1 + wobble * 0.08));
       this.pushTrail(view, gatherer);
       this.drawTrail(view, tint, time);
     }

@@ -1,6 +1,7 @@
 import { Graphics, Sprite, Texture } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 import { createWorld } from '../sim/world';
+import { colonyCenterRadius } from '../sim/math';
 import type { SimState } from '../sim/types';
 import { Camera, type ScreenSize } from './camera';
 import { QUALITY_PRESETS } from './quality';
@@ -21,6 +22,7 @@ type SceneInternals = {
   creatureSnapshots: Map<number, { lastWake: number }>;
   particleTime: number;
   colonies: Map<number, { boundary: Graphics; label: { text: string }; lobes: Sprite[] }>;
+  gatherers: Map<number, { body: Sprite; halo: Sprite }>;
 };
 
 function setup() {
@@ -95,6 +97,18 @@ describe('colony boundaries', () => {
     expect(large.label.text).toBe('5');
   });
 
+  describe('gatherer size', () => {
+    it('uses the original body and halo scales', () => {
+      const { scene, internals, state, gatherer, camera } = setup();
+      scene.sync(state, camera, 0, { w: 1000, h: 1000 }, 'desktop');
+      const view = internals.gatherers.get(gatherer.id)!;
+      const wobble = Math.sin(gatherer.id * 1.7);
+      expect(view.body.scale.x).toBeCloseTo((40 / Texture.EMPTY.width) * (1 + wobble * 0.16));
+      expect(view.body.scale.y).toBeCloseTo((40 / Texture.EMPTY.width) * (1 - wobble * 0.12));
+      expect(view.halo.scale.x).toBeCloseTo((34 / 256) * (1 + wobble * 0.08));
+    });
+  });
+
   it('draws a closed, population-sized edge with a constant screen-space stroke and cleans it up', () => {
     const { scene, internals, state, camera } = setup();
     scene.sync(state, camera, 0, { w: 1000, h: 1000 }, 'desktop');
@@ -102,12 +116,13 @@ describe('colony boundaries', () => {
     expect(boundary).toBeInstanceOf(Graphics);
     expect(boundary.position.x).toBe(state.colonies[0].x);
     expect(boundary.position.y).toBe(state.colonies[0].y);
-    const ellipse = vi.spyOn(boundary, 'ellipse');
+    const circle = vi.spyOn(boundary, 'circle');
+    const fill = vi.spyOn(boundary, 'fill');
     const stroke = vi.spyOn(boundary, 'stroke');
     camera.zoom = 0.5;
     scene.sync(state, camera, 1, { w: 1000, h: 1000 }, 'desktop');
-    const wobble = Math.sin(1.25 + state.colonies[0].id);
-    expect(ellipse).toHaveBeenLastCalledWith(0, 0, 44 * (1 + wobble * 0.035), 44 * (1 - wobble * 0.028));
+    expect(circle).toHaveBeenLastCalledWith(0, 0, colonyCenterRadius(1));
+    expect(fill).toHaveBeenLastCalledWith(expect.objectContaining({ alpha: 0.85 }));
     expect(stroke).toHaveBeenLastCalledWith(expect.objectContaining({ alpha: 0.9, width: 4 }));
     expect(boundary.context.instructions).toHaveLength(2);
     state.colonies = [];
