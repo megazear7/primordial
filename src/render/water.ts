@@ -44,7 +44,6 @@ uniform vec4 uEffectTime;
 uniform float uSheenTime;
 uniform float uRipple;
 uniform float uCaustic;
-uniform float uAberration;
 uniform float uBloom;
 uniform float uGrain;
 uniform vec3 uFlow;
@@ -132,16 +131,7 @@ void main(void) {
       * envelope * ripple.w * 3.0 * texel;
   }
 
-  vec2 fromCenter = screenUv - 0.5;
-  fromCenter.x *= aspect;
-  float radial = length(fromCenter);
-  vec2 chroma = fromCenter * uAberration * (0.35 + radial) * uResolution * texel;
-
-  vec3 scene = vec3(
-    tap(uv + disp + chroma).r,
-    tap(uv + disp).g,
-    tap(uv + disp - chroma).b
-  );
+  vec3 scene = tap(uv + disp);
 
   vec3 bloom = vec3(0.0);
   if (uBloom > 0.001) {
@@ -207,7 +197,6 @@ interface WaterUniforms {
   uSheenTime: number;
   uRipple: number;
   uCaustic: number;
-  uAberration: number;
   uBloom: number;
   uGrain: number;
   uResolution: Float32Array;
@@ -228,7 +217,6 @@ export class WaterFilter {
   private readonly uniforms: WaterUniforms;
   private reducedMotion = false;
   private lastTime: number | null = null;
-  private aberration = 0;
 
   get motionScale(): number {
     return this.reducedMotion ? 0.4 : 1;
@@ -241,7 +229,6 @@ export class WaterFilter {
       uSheenTime: { value: 0, type: 'f32' },
       uRipple: { value: 2.2, type: 'f32' },
       uCaustic: { value: 0.5, type: 'f32' },
-      uAberration: { value: 0.01, type: 'f32' },
       uBloom: { value: 0.8, type: 'f32' },
       uGrain: { value: 0.03, type: 'f32' },
       uResolution: { value: new Float32Array([1, 1]), type: 'vec2<f32>' },
@@ -295,7 +282,6 @@ export class WaterFilter {
 
   setPhoneMode(phone: boolean): void {
     this.uniforms.uPhone = phone ? 1 : 0;
-    this.uniforms.uAberration = phone ? 0 : this.aberration;
     this.filter.resolution = phone ? 'inherit' : 1;
   }
 
@@ -306,8 +292,6 @@ export class WaterFilter {
     const calm = reducedMotion ? 0.4 : 1;
     this.uniforms.uRipple = preset.ripple * calm;
     this.uniforms.uCaustic = preset.caustic * (reducedMotion ? 0.65 : 1);
-    this.aberration = preset.aberration;
-    this.uniforms.uAberration = this.uniforms.uPhone ? 0 : this.aberration;
     this.uniforms.uBloom = preset.bloom;
     this.uniforms.uGrain = preset.grain;
   }

@@ -20,29 +20,23 @@ vi.mock('pixi.js', async (importOriginal) => ({
 type WaterInternals = {
   uniforms: {
     uEffectTime: Float32Array; uSheenTime: number; uTime: number; uCamera: Float32Array;
-    uPhone: number; uAberration: number;
+    uPhone: number;
     uFlow: Float32Array; uCaustics: Float32Array; uShafts: Float32Array; uMurk: Float32Array; uSheen: Float32Array;
   };
 };
 
 describe('water filter', () => {
-  it('uses stable phone noise and full filter resolution without chromatic separation', () => {
+  it('uses stable phone noise and full filter resolution', () => {
     const water = new WaterFilter();
     const uniforms = (water as unknown as WaterInternals).uniforms;
     expect(shader.fragment).toContain('if (uPhone > 0.5)');
     expect(shader.fragment).toContain('fract(vec3(p.xyx) * 0.1031)');
     expect(shader.fragment).toContain('return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453)');
-    water.applyPreset(QUALITY_PRESETS.high, false);
-    expect(uniforms.uAberration).toBe(QUALITY_PRESETS.high.aberration);
     water.setPhoneMode(true);
     expect(uniforms.uPhone).toBe(1);
-    expect(uniforms.uAberration).toBe(0);
     expect(water.filter.resolution).toBe('inherit');
-    water.applyPreset(QUALITY_PRESETS.medium, true);
-    expect(uniforms.uAberration).toBe(0);
     water.setPhoneMode(false);
     expect(uniforms.uPhone).toBe(0);
-    expect(uniforms.uAberration).toBe(QUALITY_PRESETS.medium.aberration);
     expect(water.filter.resolution).toBe(1);
   });
 

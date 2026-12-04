@@ -6,7 +6,6 @@ export interface QualityPreset {
   name: QualityName;
   ripple: number;
   caustic: number;
-  aberration: number;
   bloom: number;
   grain: number;
   debrisBlur: number;
@@ -30,7 +29,6 @@ export const QUALITY_PRESETS: Record<QualityName, QualityPreset> = {
     name: 'low',
     ripple: 1.25,
     caustic: 0.28,
-    aberration: 0,
     bloom: 0,
     grain: 0.018,
     debrisBlur: 0,
@@ -42,7 +40,6 @@ export const QUALITY_PRESETS: Record<QualityName, QualityPreset> = {
     name: 'medium',
     ripple: 2.15,
     caustic: 0.5,
-    aberration: 0.008,
     bloom: 0.62,
     grain: 0.028,
     debrisBlur: 7,
@@ -54,7 +51,6 @@ export const QUALITY_PRESETS: Record<QualityName, QualityPreset> = {
     name: 'high',
     ripple: 2.7,
     caustic: 0.64,
-    aberration: 0.012,
     bloom: 0.95,
     grain: 0.032,
     debrisBlur: 12,
