@@ -340,9 +340,7 @@ export class Scene {
       const foodText = Math.floor(colony.food).toString();
       const popText = pop.toString();
       if (view.label.text !== popText) view.label.text = popText;
-      view.label.position.set(colony.x, colony.y + diameter * 0.15);
-      view.label.scale.set(labelPx / 48 / camera.zoom);
-      view.label.visible = camera.zoom > 0.22;
+      view.label.visible = false;
     }
     this.dropUnused(this.colonies, seen, (view) => {
       view.boundary.destroy();
