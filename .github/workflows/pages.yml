@@ -2,7 +2,8 @@ name: Deploy GitHub Pages
 
 # Every run executes from main so the github-pages environment accepts the
 # deployment. PR events reach this workflow through workflow_run from
-# "PR Preview Request"; the schedule catches PR runs held for approval.
+# "PR Preview Request". A PR run held for approval (action_required) deploys
+# once it is approved, via workflow_run "completed".
 
 on:
   push:
@@ -10,8 +11,6 @@ on:
   workflow_run:
     workflows: [PR Preview Request]
     types: [requested, completed]
-  schedule:
-    - cron: '*/10 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -49,7 +48,7 @@ jobs:
             core.setOutput('count', String(previews.length));
 
             let stale = true;
-            if (context.eventName === 'schedule' || context.eventName === 'workflow_run') {
+            if (context.eventName === 'workflow_run') {
               const url = `https://${context.repo.owner}.github.io/${context.repo.repo}/pr-preview/manifest.json?run=${context.runId}`;
               try {
                 const response = await fetch(url, { cache: 'no-store' });
