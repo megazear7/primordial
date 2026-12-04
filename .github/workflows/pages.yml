@@ -81,7 +81,15 @@ jobs:
       - name: Apply PR to current main
         env:
           PR_SHA: ${{ matrix.pr.sha }}
-        run: git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com merge --no-commit --no-ff "$PR_SHA"
+        run: |
+          if ! git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com merge --no-commit --no-ff "$PR_SHA"; then
+            if [ -z "$(git ls-files --unmerged)" ]; then
+              exit 1
+            fi
+            echo "::warning::PR conflicts with main; building its head commit instead."
+            git merge --abort
+            git checkout --detach "$PR_SHA"
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -100,9 +108,10 @@ jobs:
     needs: [inventory, production, preview]
     if: >-
       always() && needs.inventory.result == 'success' &&
-      needs.production.result == 'success' &&
-      (needs.preview.result == 'success' || needs.preview.result == 'skipped')
+      needs.production.result == 'success'
     runs-on: ubuntu-latest
+    outputs:
+      previews: ${{ steps.assemble.outputs.previews }}
     permissions:
       actions: read
       pages: write
@@ -121,13 +130,17 @@ jobs:
           pattern: preview-*
           path: previews
       - name: Assemble Pages artifact
-        if: needs.inventory.outputs.count != '0'
+        id: assemble
         run: |
           mkdir -p site/pr-preview
+          shopt -s nullglob
+          published=()
           for preview in previews/preview-*; do
             number="${preview#previews/preview-}"
             mv "$preview" "site/pr-preview/pr-$number"
+            published+=("$number")
           done
+          echo "previews=${published[*]}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
@@ -137,7 +150,7 @@ jobs:
 
   comment:
     needs: [inventory, deploy]
-    if: needs.deploy.result == 'success' && needs.inventory.outputs.count != '0'
+    if: always() && needs.deploy.result == 'success' && needs.inventory.outputs.count != '0'
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write
@@ -145,10 +158,13 @@ jobs:
       - uses: actions/github-script@v7
         env:
           PREVIEWS: ${{ needs.inventory.outputs.previews }}
+          PUBLISHED_PREVIEWS: ${{ needs.deploy.outputs.previews }}
         with:
           script: |
             const marker = '<!-- primordial-pr-preview -->';
+            const published = new Set(process.env.PUBLISHED_PREVIEWS.split(' '));
             for (const preview of JSON.parse(process.env.PREVIEWS)) {
+              if (!published.has(String(preview.number))) continue;
               const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: preview.number });
               if (pr.state !== 'open' || pr.head.sha !== preview.sha ||
                   !pr.head.repo || pr.head.repo.id !== context.payload.repository.id) continue;
