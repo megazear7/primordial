@@ -1,0 +1,34 @@
+name: PR Preview Request
+
+# Pull request runs use refs/pull/<number>/merge, which the github-pages
+# environment rejects. This workflow only checks the PR; "Deploy GitHub Pages"
+# follows it with workflow_run from main and publishes the preview.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-preview-request-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+        env:
+          BASE_PATH: /primordial/pr-preview/pr-${{ github.event.pull_request.number }}/
+          VITE_PREVIEW: 'true'
