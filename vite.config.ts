@@ -10,7 +10,7 @@ export default defineConfig({
   plugins: [
     VitePWA({
       disable: preview,
-      registerType: 'prompt',
+      registerType: 'autoUpdate',
       injectRegister: false,
       manifest: {
         name: 'Primordial',
@@ -57,6 +57,7 @@ export default defineConfig({
         navigateFallbackDenylist: [new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}pr-preview(?:/|$)`)],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
+        skipWaiting: true,
       },
     }),
   ],

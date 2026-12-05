@@ -1,50 +1,28 @@
-import { registerSW } from 'virtual:pwa-register';
-
 /**
  * Register the production service worker. In dev the plugin turns this into a no-op.
- * A waiting worker stays idle until the player chooses Update, then it skips waiting,
- * claims the page, and reloads once onto the new precache.
+ * The service worker caches assets for offline use and activates new versions on page load.
  */
 export function listenForAppUpdate(): void {
-  const updateServiceWorker = registerSW({
-    immediate: true,
-    onNeedRefresh() {
-      showUpdatePrompt(() => updateServiceWorker(true));
-    },
-    onRegisterError(error) {
-      console.error('Primordial could not register its service worker.', error);
-    },
-  });
-}
-
-function showUpdatePrompt(onUpdate: () => Promise<void>): void {
-  if (document.querySelector('.update-banner')) return;
-  const banner = document.createElement('div');
-  banner.className = 'update-banner';
-  banner.setAttribute('role', 'status');
-  banner.innerHTML = `
-    <p>A new version of Primordial is ready.</p>
-    <div class="update-actions">
-      <button type="button" class="update-now">Update</button>
-      <button type="button" class="update-later">Later</button>
-    </div>
-  `;
-  banner.querySelector('.update-now')?.addEventListener('click', () => {
-    const button = banner.querySelector<HTMLButtonElement>('.update-now');
-    if (button) button.disabled = true;
-    let reloaded = false;
-    const reload = () => {
-      if (reloaded) return;
-      reloaded = true;
-      window.location.reload();
-    };
-    navigator.serviceWorker?.addEventListener('controllerchange', reload);
-    void onUpdate().finally(() => {
-      window.setTimeout(reload, 800);
+  if ('serviceWorker' in navigator) {
+    void navigator.serviceWorker.ready.then((registration) => {
+      if (registration.waiting) {
+        // New service worker is waiting, activate it immediately
+        void registration.waiting.postMessage({ type: 'SKIP_WAITING' });
+      }
+      registration.addEventListener('updatefound', () => {
+        // A new service worker is being installed
+        const newWorker = registration.installing;
+        newWorker?.addEventListener('statechange', () => {
+          if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+            // New service worker available, activate it immediately
+            void navigator.serviceWorker.ready.then((regs) => {
+              if (regs.waiting) {
+                void regs.waiting.postMessage({ type: 'SKIP_WAITING' });
+              }
+            });
+          }
+        });
+      });
     });
-  });
-  banner.querySelector('.update-later')?.addEventListener('click', () => {
-    banner.remove();
-  });
-  document.body.appendChild(banner);
+  }
 }
