@@ -22,6 +22,11 @@ interface ColonyView {
   lobes: Sprite[];
 }
 
+interface VacuoleView {
+  sprite: Sprite;
+  boundary: Graphics;
+}
+
 interface DriftSprite {
   sprite: Sprite;
   x: number;
@@ -68,7 +73,8 @@ export class Scene {
   private readonly bgBlur = new BlurFilter({ strength: 8, quality: 2, kernelSize: 5 });
   private readonly fgBlur = new BlurFilter({ strength: 14, quality: 2, kernelSize: 7 });
   private readonly colonies = new Map<number, ColonyView>();
-  private readonly vacuoles = new Map<number, Sprite>();
+  private readonly vacuoleViews = new Map<number, VacuoleView>();
+  private currentZoom = 1;
   private readonly nutrients = new Map<number, Sprite>();
   private readonly gatherers = new Map<number, GathererView>();
   private moteLimit = 100;
@@ -205,7 +211,7 @@ export class Scene {
     const labelPx = layout === 'tv' ? 28 : layout === 'phone' ? 13 : 16;
 
     this.syncColonies(state, counts, camera, labelPx);
-    this.syncVacuoles(state, time);
+    this.syncVacuoles(state, time, camera);
     this.syncNutrients(state, time, max, camera, screen);
     this.syncGatherers(state, time, camera, screen);
   }
@@ -324,6 +330,7 @@ export class Scene {
     camera: Camera,
     labelPx: number,
   ): void {
+    this.currentZoom = camera.zoom;
     const seen = new Set<number>();
     for (const colony of state.colonies) {
       seen.add(colony.id);
@@ -348,27 +355,41 @@ export class Scene {
     });
   }
 
-  private syncVacuoles(state: SimState, time: number): void {
+  private syncVacuoles(state: SimState, time: number, camera: Camera): void {
     const colors = new Map(state.colonies.map((colony) => [colony.id, colony]));
     const seen = new Set<number>();
     for (const vacuole of state.vacuoles) {
       seen.add(vacuole.id);
-      let sprite = this.vacuoles.get(vacuole.id);
-      if (!sprite) {
-        sprite = new Sprite(this.textures.radial);
-        sprite.anchor.set(0.5);
-        sprite.blendMode = 'add';
-        this.membraneLayer.addChild(sprite);
-        this.vacuoles.set(vacuole.id, sprite);
+      let view = this.vacuoleViews.get(vacuole.id);
+      if (!view) {
+        view = {
+          sprite: new Sprite(this.textures.radial),
+          boundary: new Graphics(),
+        };
+        view.sprite.anchor.set(0.5);
+        view.sprite.blendMode = 'add';
+        view.boundary.alpha = 0.6;
+        this.membraneLayer.addChild(view.boundary);
+        this.membraneLayer.addChild(view.sprite);
+        this.vacuoleViews.set(vacuole.id, view);
       }
       const colony = colors.get(vacuole.colonyId);
       const wobble = 1 + Math.sin(time * 1.6 + vacuole.id) * 0.04;
-      sprite.position.set(vacuole.x, vacuole.y);
-      sprite.tint = colony ? rgbHex(colony.r, colony.g, colony.b) : 0x88e0c8;
-      sprite.alpha = 0.55;
-      sprite.scale.set((118 / RADIAL) * wobble);
+      view.sprite.position.set(vacuole.x, vacuole.y);
+      view.sprite.tint = colony ? rgbHex(colony.r, colony.g, colony.b) : 0x88e0c8;
+      view.sprite.alpha = 0.55;
+      view.sprite.scale.set((118 / RADIAL) * wobble);
+      const tint = view.sprite.tint;
+      view.boundary.position.set(vacuole.x, vacuole.y);
+      view.boundary.clear()
+        .circle(0, 0, vacuole.radius * wobble)
+        .fill({ color: tint, alpha: 0.35 })
+        .stroke({ color: lerpColor(tint, 0xffffff, 0.5), alpha: 0.4, width: 2 / camera.zoom });
     }
-    this.dropUnused(this.vacuoles, seen, (sprite) => sprite.destroy());
+    this.dropUnused(this.vacuoleViews, seen, (view) => {
+      view.sprite.destroy();
+      view.boundary.destroy();
+    });
   }
 
   private syncNutrients(

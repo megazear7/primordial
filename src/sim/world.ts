@@ -136,7 +136,7 @@ function placeColonies(state: SimState): void {
 }
 
 function makeColony(state: SimState, x: number, y: number, index: number): ColonyState {
-  const hue = (index * 137.508 + 18) % 360;
+  const hue = randomOf(state) * 360;
   const rgb = hslToRgb(hue, 0.74, 0.58);
   return {
     id: nextId(state),
