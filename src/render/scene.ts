@@ -27,6 +27,11 @@ interface VacuoleView {
   boundary: Graphics;
 }
 
+interface NutrientView {
+  sprite: Sprite;
+  boundary: Graphics;
+}
+
 interface DriftSprite {
   sprite: Sprite;
   x: number;
@@ -74,8 +79,8 @@ export class Scene {
   private readonly fgBlur = new BlurFilter({ strength: 14, quality: 2, kernelSize: 7 });
   private readonly colonies = new Map<number, ColonyView>();
   private readonly vacuoleViews = new Map<number, VacuoleView>();
+  private readonly nutrientViews = new Map<number, NutrientView>();
   private currentZoom = 1;
-  private readonly nutrients = new Map<number, Sprite>();
   private readonly gatherers = new Map<number, GathererView>();
   private moteLimit = 100;
   private bgLimit = 16;
@@ -402,31 +407,47 @@ export class Scene {
     const seen = new Set<number>();
     for (const nutrient of state.nutrients) {
       seen.add(nutrient.id);
-      let sprite = this.nutrients.get(nutrient.id);
-      if (!sprite) {
-        sprite = new Sprite(this.textures.radial);
-        sprite.anchor.set(0.5);
-        sprite.blendMode = 'add';
-        this.nutrientLayer.addChild(sprite);
-        this.nutrients.set(nutrient.id, sprite);
+      let view = this.nutrientViews.get(nutrient.id);
+      if (!view) {
+        view = {
+          sprite: new Sprite(this.textures.radial),
+          boundary: new Graphics(),
+        };
+        view.sprite.anchor.set(0.5);
+        view.sprite.blendMode = 'add';
+        view.boundary.alpha = 0.6;
+        this.nutrientLayer.addChild(view.boundary);
+        this.nutrientLayer.addChild(view.sprite);
+        this.nutrientViews.set(nutrient.id, view);
       }
       const visible = inView(nutrient.x, nutrient.y, camera, screen, 40);
-      sprite.visible = visible;
+      view.sprite.visible = visible;
       if (!visible) continue;
       const rotten = nutrient.phase === 'rotten';
       const t = nutrient.food / maxFood;
-      sprite.tint = nutrientTint(nutrient.phase);
+      view.sprite.tint = nutrientTint(nutrient.phase);
       const pulse = 1 + Math.sin(time * 2.4 + nutrient.phaseSeed) * 0.06;
       const size = (rotten ? 16 : 18 + t * 16) * pulse;
       let alpha = rotten ? 0.38 : 0.9;
       if (nutrient.carrierId == null && nutrient.deliverFadeTicks > 0) {
         alpha = (nutrient.deliverFadeTicks / 600) * 0.9;
       }
-      sprite.alpha = alpha;
-      sprite.scale.set(size / RADIAL);
-      sprite.position.set(nutrient.x, nutrient.y);
+      view.sprite.alpha = alpha;
+      view.sprite.scale.set(size / RADIAL);
+      view.sprite.position.set(nutrient.x, nutrient.y);
+      const tint = view.sprite.tint;
+      view.boundary.position.set(nutrient.x, nutrient.y);
+      const wobble = 1 + Math.sin(time * 3.2 + nutrient.id) * 0.04;
+      const radius = size * wobble;
+      view.boundary.clear()
+        .circle(0, 0, radius / 2)
+        .fill({ color: tint, alpha: 0.3 })
+        .stroke({ color: lerpColor(tint, 0xffffff, 0.5), alpha: 0.5, width: 1.5 / camera.zoom });
     }
-    this.dropUnused(this.nutrients, seen, (sprite) => sprite.destroy());
+    this.dropUnused(this.nutrientViews, seen, (view) => {
+      view.sprite.destroy();
+      view.boundary.destroy();
+    });
   }
 
   private syncGatherers(state: SimState, time: number, camera: Camera, screen: ScreenSize): void {
@@ -598,7 +619,7 @@ export class Scene {
 }
 
 export function nutrientTint(phase: 'ripe' | 'rotten'): number {
-  return phase === 'ripe' ? 0xff493c : 0x88503a;
+  return phase === 'ripe' ? 0xff2a00 : 0x00cc44;
 }
 
 function inView(x: number, y: number, camera: Camera, screen: ScreenSize, margin: number): boolean {

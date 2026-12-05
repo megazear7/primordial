@@ -14,9 +14,9 @@ describe('visual indicators', () => {
     expect(sliderUsesNativeArrow(1, 0, true)).toBe(true);
     expect(sliderUsesNativeArrow(-1, 0, true)).toBe(true);
   });
-  it('uses red for all ripe nutrients and a distinct brown for rotten ones', () => {
-    expect(nutrientTint('ripe')).toBe(0xff493c);
-    expect(nutrientTint('rotten')).toBe(0x88503a);
+  it('uses red for all ripe nutrients and green for rotten ones', () => {
+    expect(nutrientTint('ripe')).toBe(0xff2a00);
+    expect(nutrientTint('rotten')).toBe(0x00cc44);
   });
 
   it('draws territories, colonies, vacuoles and the viewport without food or gatherer markers', () => {
