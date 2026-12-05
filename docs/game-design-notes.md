@@ -4,24 +4,22 @@ Recorded December 3, 2026. These are design notes, not a request to implement th
 
 ## Physics Implementation Rules
 
-**CRITICAL: All objects in the game world use acceleration-based physics only.**
+The full rules and constants are in the README under Physics Rules. The two that matter most:
 
-1. **NEVER directly set position (x/y) or velocity (vx/vy)** - these values must be derived from physics calculations
-2. **ONLY apply accelerations** - the simulation updates each frame by:
-   - Adding acceleration to velocity: `vx += ax * dt`, `vy += ay * dt`
-   - Applying dampening: `vx *= damping`, `vy *= damping`
-   - Updating position: `x += vx`, `y += vy`
-3. **All objects must follow this pattern** - nutrients, gatherers, colonies, vacuoles, etc.
+1. **One fixed step per tick.** Every physics constant is per simulation tick. Never multiply by the world clock (`state.tick`); it only drives the water currents. Scaling a spring by elapsed time made carried nutrients stiffer the longer the world ran, until they oscillated and then blew up. That was the nutrient "jumping".
+2. **A state change never moves a nutrient.** On pickup, drop-off, or any other release, zero `vx`, `vy`, `ax`, and `ay` and leave `x`/`y` alone. Then make the next state's target start at that spot: the tow line starts where the gatherer grabbed the nutrient, and the delivery slide starts where it was let go.
 
-**Example pattern for gathering nutrients:**
+**Example pattern for carrying a nutrient:**
 ```typescript
-// When a gatherer picks up a nutrient, set acceleration toward a trailing position
-const angle = Math.atan2(carrier.vy, carrier.vx);
-const targetX = carrier.x - Math.cos(angle) * 14;
-const targetY = carrier.y - Math.sin(angle) * 14;
-nutrient.ax = (targetX - nutrient.x) * 0.1;
-nutrient.ay = (targetY - nutrient.y) * 0.1;
-// Velocities will change from accelerations each frame, positions from velocities
+// Pickup: grab it where it touches, at rest.
+nutrient.vx = nutrient.vy = nutrient.ax = nutrient.ay = 0;
+nutrient.carrierId = gatherer.id;
+
+// Each tick while carried: a spring toward a point 14 px along the tow line,
+// damped relative to the carrier so the nutrient keeps pace.
+nutrient.ax = (targetX - nutrient.x) * 0.02;
+nutrient.vx = carrier.vx + (nutrient.vx - carrier.vx) * 0.85 + nutrient.ax;
+nutrient.x += nutrient.vx;
 ```
 
 ## Death and nutrients

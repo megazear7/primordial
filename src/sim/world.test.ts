@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { colonyRadius } from './math';
+import { colonyRadius, distance } from './math';
 import { deserialize, serialize } from './serialize';
 import { foodRange, createWorld, nutrientCap, stepWorld, villagerCost } from './world';
 import type { SimState } from './types';
@@ -127,20 +127,116 @@ describe('primordial simulation', () => {
     const radius = (64 + population * 24) / 9;
     expect(colonyRadius(population)).toBeCloseTo(radius);
     carrier.x = colony.x + radius + 0.01;
+    nutrient.x = carrier.x + 14;
+    nutrient.y = carrier.y;
+    nutrient.vx = nutrient.vy = 0;
     stepWorld(state);
     expect(colony.food).toBe(0);
     expect(carrier.carryingId).toBe(nutrient.id);
 
     carrier.x = colony.x + radius - 0.01;
+    const carried = { x: nutrient.x, y: nutrient.y };
     stepWorld(state);
     expect(colony.food).toBe(16);
     expect(carrier.carryingId).toBeNull();
-    // Nutrient now trails behind carrier with a smooth interpolation effect
-    // The nutrient.x is slightly ahead of carrier.x due to the interpolation behavior
-    // nutrient.y is within ~10 pixels of carrier.y (trailing effect)
-    expect(nutrient.x).toBeGreaterThan(carrier.x);
-    expect(Math.abs(nutrient.y - carrier.y)).toBeLessThan(20);
+    // Released exactly where it was carried, at rest, with only a gentle push toward the colony.
+    expect(nutrient.x).toBeCloseTo(carried.x, 2);
+    expect(nutrient.y).toBeCloseTo(carried.y, 2);
+    expect(nutrient.vx).toBe(0);
+    expect(nutrient.vy).toBe(0);
+    expect(nutrient.ax).toBeLessThan(0);
+    expect(nutrient.ay).toBeCloseTo(0, 6);
     expect(nutrient.deliverFadeTicks).toBeGreaterThan(0);
+  });
+
+  it('eases a delivered nutrient onto its drop point without overshooting', () => {
+    const state = smallWorld(11);
+    const colony = state.colonies[0];
+    const carrier = state.gatherers.find((item) => item.colonyId === colony.id)!;
+    const nutrient = state.nutrients[0];
+    state.gatherers = [carrier];
+    state.nutrients = [nutrient];
+    state.vacuoles = [];
+    colony.genes.villagerAgility = colony.genes.villagerMaxSpeed = 0;
+    carrier.x = colony.x - 4;
+    carrier.y = colony.y;
+    carrier.vx = carrier.vy = 0;
+    carrier.carryingId = nutrient.id;
+    carrier.task = { type: 'return' };
+    nutrient.carrierId = carrier.id;
+    nutrient.phase = 'ripe';
+    nutrient.x = carrier.x - 14;
+    nutrient.y = carrier.y;
+    nutrient.vx = nutrient.vy = 0;
+
+    stepWorld(state);
+    expect(carrier.carryingId).toBeNull();
+    let gap = distance(nutrient.x, nutrient.y, colony.x, colony.y);
+    expect(gap).toBeCloseTo(18, 1);
+    for (let i = 0; i < 240; i++) {
+      stepWorld(state);
+      const next = distance(nutrient.x, nutrient.y, colony.x, colony.y);
+      expect(next).toBeLessThanOrEqual(gap);
+      gap = next;
+    }
+    expect(gap).toBeLessThan(0.01);
+    expect(nutrient.deliverFadeTicks).toBeGreaterThan(0);
+  });
+
+  it('moves nutrients without jumps through pickup, carrying, and drop-off, however long it has run', () => {
+    const state = smallWorld(11);
+    // Far past the point where a clock-scaled integration step used to blow up.
+    const offset = 1_000_000;
+    state.tick += offset;
+    for (const gatherer of state.gatherers) {
+      gatherer.bornTick += offset;
+      gatherer.deathTick += offset;
+    }
+    type Seen = { x: number; y: number; carrierId: number | null };
+    const snapshot = () => new Map<number, Seen>(state.nutrients.map((item) => [item.id, { ...item }]));
+    let before = snapshot();
+    const worst = { pickup: 0, carried: 0, gap: 0, dropped: 0, sliding: 0, drifting: 0, driftSpeed: 0 };
+    let pickups = 0;
+    let drops = 0;
+    for (let i = 0; i < 1500; i++) {
+      stepWorld(state);
+      const carriers = new Map(state.gatherers.map((item) => [item.id, item]));
+      for (const nutrient of state.nutrients) {
+        expect(Number.isFinite(nutrient.x) && Number.isFinite(nutrient.y)).toBe(true);
+        const last = before.get(nutrient.id);
+        if (!last) continue;
+        const step = distance(nutrient.x, nutrient.y, last.x, last.y);
+        const carrier = nutrient.carrierId == null ? undefined : carriers.get(nutrient.carrierId);
+        if (last.carrierId == null && carrier) {
+          pickups += 1;
+          worst.pickup = Math.max(worst.pickup, step);
+        } else if (carrier) {
+          worst.carried = Math.max(worst.carried, step);
+          worst.gap = Math.max(worst.gap, distance(nutrient.x, nutrient.y, carrier.x, carrier.y));
+        } else if (last.carrierId != null) {
+          if (nutrient.deliverFadeTicks > 0) drops += 1;
+          worst.dropped = Math.max(worst.dropped, step);
+        } else if (nutrient.deliverFadeTicks > 0) {
+          worst.sliding = Math.max(worst.sliding, step);
+        } else {
+          worst.drifting = Math.max(worst.drifting, step);
+          worst.driftSpeed = Math.max(worst.driftSpeed, Math.hypot(nutrient.vx, nutrient.vy));
+        }
+      }
+      before = snapshot();
+    }
+    expect(pickups).toBeGreaterThan(3);
+    expect(drops).toBeGreaterThan(3);
+    // Grabbed where it touches: only the water moves it on the pickup tick.
+    expect(worst.pickup).toBeLessThan(0.2);
+    // Carried and just-dropped nutrients never outrun a gatherer's top speed by more than a swing.
+    expect(worst.carried).toBeLessThan(5);
+    expect(worst.dropped).toBeLessThan(5);
+    expect(worst.gap).toBeLessThan(25);
+    expect(worst.sliding).toBeLessThan(4);
+    // Free nutrients drift by direct nudges and never build up velocity.
+    expect(worst.drifting).toBeLessThan(0.15);
+    expect(worst.driftSpeed).toBe(0);
   });
 
   it('preserves delivery to the nearest vacuole', () => {
