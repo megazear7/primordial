@@ -334,17 +334,15 @@ function integrate(state: SimState, index: Index): void {
         const tailOffset = 14;
         const targetX = carrier.x - Math.cos(angle) * tailOffset;
         const targetY = carrier.y - Math.sin(angle) * tailOffset;
-        // Apply spring-like acceleration toward target
-        const springK = 0.1;
+        // Apply spring-like acceleration toward target (gentle spring for smooth drag)
+        const springK = 0.02;
         nutrient.ax += (targetX - nutrient.x) * springK;
         nutrient.ay += (targetY - nutrient.y) * springK;
-        // Apply damping to decay the acceleration over time
-        nutrient.ax *= 0.8;
-        nutrient.ay *= 0.8;
+        // Apply damping to velocity (not acceleration) to prevent oscillation
+        nutrient.vx *= 0.85;
+        nutrient.vy *= 0.85;
         nutrient.vx += nutrient.ax * t;
         nutrient.vy += nutrient.ay * t;
-        nutrient.vx *= 0.9;
-        nutrient.vy *= 0.9;
         nutrient.x += nutrient.vx;
         nutrient.y += nutrient.vy;
         continue;
@@ -414,6 +412,11 @@ function resolve(state: SimState, index: Index, onFeed?: (x: number, y: number) 
       if (blocked) {
         assignTask(state, gatherer, index);
       } else if (distance(gatherer.x, gatherer.y, nutrient.x, nutrient.y) <= gatherer.radius + nutrient.radius) {
+        // Reset physics when picking up to prevent velocity/acceleration jumps
+        nutrient.vx = 0;
+        nutrient.vy = 0;
+        nutrient.ax = 0;
+        nutrient.ay = 0;
         nutrient.carrierId = gatherer.id;
         nutrient.reservedBy = null;
         gatherer.carryingId = nutrient.id;
@@ -432,12 +435,16 @@ function resolve(state: SimState, index: Index, onFeed?: (x: number, y: number) 
         if (distance(gatherer.x, gatherer.y, drop.x, drop.y) <= drop.radius) {
           if (nutrient.phase !== 'rotten') colony.food += nutrient.food;
           onFeed?.(gatherer.x, gatherer.y);
+          // Reset physics before releasing
+          nutrient.vx = 0;
+          nutrient.vy = 0;
+          nutrient.ax = 0;
+          nutrient.ay = 0;
           nutrient.carrierId = null;
           nutrient.reservedBy = null;
           gatherer.carryingId = null;
-          // Set acceleration toward drop location, then let physics handle movement
-          // Calculate spring-like acceleration toward drop
-          const springK = 0.05;
+          // Set gentle acceleration toward drop location
+          const springK = 0.01;
           nutrient.ax = (drop.x - nutrient.x) * springK;
           nutrient.ay = (drop.y - nutrient.y) * springK;
           // Deliver fade ticks - smooth transition over time
