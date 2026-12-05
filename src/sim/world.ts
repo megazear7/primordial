@@ -358,28 +358,22 @@ function integrate(state: SimState, index: Index): void {
       continue;
     }
 
-    // Water flow physics (drift)
+    // Water flow physics (drift) - small position adjustments, not acceleration
     const flowX =
       Math.sin(nutrient.y * 0.0021 + t * 0.23 + nutrient.phaseSeed) * 0.42 +
       Math.cos(nutrient.x * 0.0014 - t * 0.11) * 0.18;
     const flowY =
       Math.cos(nutrient.x * 0.0019 + t * 0.19) * 0.4 +
       Math.sin(nutrient.y * 0.0012 + t * 0.08 + nutrient.phaseSeed) * 0.16;
-    // Apply flow as acceleration, then dampen velocity
-    nutrient.ax += flowX * 0.1;
-    nutrient.ay += flowY * 0.1;
-    nutrient.vx += nutrient.ax * t;
-    nutrient.vy += nutrient.ay * t;
-    nutrient.vx *= 0.9;
-    nutrient.vy *= 0.9;
-    nutrient.x += nutrient.vx;
-    nutrient.y += nutrient.vy;
+    // Apply flow as direct position adjustment (small fraction of flow per frame)
+    nutrient.x += flowX * 0.01;
+    nutrient.y += flowY * 0.01;
 
-    // Boundary constraints (soft walls)
-    if (nutrient.x < 80) nutrient.ax += 0.08;
-    if (nutrient.x > w - 80) nutrient.ax -= 0.08;
-    if (nutrient.y < 80) nutrient.ay += 0.08;
-    if (nutrient.y > h - 80) nutrient.ay -= 0.08;
+    // Boundary constraints (soft walls) - using small acceleration for gentle guidance
+    if (nutrient.x < 80) nutrient.x += 0.08;
+    if (nutrient.x > w - 80) nutrient.x -= 0.08;
+    if (nutrient.y < 80) nutrient.y += 0.08;
+    if (nutrient.y > h - 80) nutrient.y -= 0.08;
 
     // Clamp position within world margins
     nutrient.x = clamp(nutrient.x, WORLD_MARGIN, w - WORLD_MARGIN);
