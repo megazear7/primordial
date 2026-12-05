@@ -244,6 +244,8 @@ function fillNutrients(state: SimState, count: number): void {
       y: WORLD_MARGIN + randomOf(state) * (h - WORLD_MARGIN * 2),
       vx: 0,
       vy: 0,
+      ax: 0,
+      ay: 0,
       food,
       phase: 'ripe',
       rotLeft: 0,
@@ -317,30 +319,39 @@ function integrate(state: SimState, index: Index): void {
   for (const nutrient of state.nutrients) {
     if (!nutrient.alive) continue;
     const t = state.tick * 0.016;
+
+    // Reset acceleration to 0
+    nutrient.ax = 0;
+    nutrient.ay = 0;
+
     if (nutrient.carrierId != null) {
       const carrier = index.gathererById.get(nutrient.carrierId);
       if (carrier && carrier.alive) {
-        // Snap to carrier position when very close (to maintain food delivery logic)
-        const dist = distance(nutrient.x, nutrient.y, carrier.x, carrier.y);
-        if (dist < 4) {
-          nutrient.x = carrier.x;
-          nutrient.y = carrier.y;
-        } else {
-          // Trailing effect: gradually move toward position behind carrier
-          // Calculate target position behind carrier based on movement direction
-          const speed = Math.hypot(carrier.vx, carrier.vy);
-          const angle = speed > 0.08 ? Math.atan2(carrier.vy, carrier.vx) : 0;
-          const tailOffset = 14;
-          const targetX = carrier.x - Math.cos(angle) * tailOffset;
-          const targetY = carrier.y - Math.sin(angle) * tailOffset;
-          // Interpolate 40% of the way toward target each frame (deterministic)
-          nutrient.x = nutrient.x * 0.6 + targetX * 0.4;
-          nutrient.y = nutrient.y * 0.6 + targetY * 0.4;
-        }
+        // Accelerate toward trailing position behind carrier
+        // Calculate direction based on carrier's velocity
+        const speed = Math.hypot(carrier.vx, carrier.vy);
+        const angle = speed > 0.08 ? Math.atan2(carrier.vy, carrier.vx) : 0;
+        const tailOffset = 14;
+        const targetX = carrier.x - Math.cos(angle) * tailOffset;
+        const targetY = carrier.y - Math.sin(angle) * tailOffset;
+        // Apply spring-like acceleration toward target
+        const springK = 0.1;
+        nutrient.ax += (targetX - nutrient.x) * springK;
+        nutrient.ay += (targetY - nutrient.y) * springK;
+        // Apply damping to decay the acceleration over time
+        nutrient.ax *= 0.8;
+        nutrient.ay *= 0.8;
+        nutrient.vx += nutrient.ax * t;
+        nutrient.vy += nutrient.ay * t;
+        nutrient.vx *= 0.9;
+        nutrient.vy *= 0.9;
+        nutrient.x += nutrient.vx;
+        nutrient.y += nutrient.vy;
         continue;
       }
       nutrient.carrierId = null;
     }
+
     if (nutrient.deliverFadeTicks > 0) {
       nutrient.deliverFadeTicks -= 1;
       if (nutrient.deliverFadeTicks <= 0) {
@@ -348,21 +359,33 @@ function integrate(state: SimState, index: Index): void {
       }
       continue;
     }
+
+    // Water flow physics (drift)
     const flowX =
       Math.sin(nutrient.y * 0.0021 + t * 0.23 + nutrient.phaseSeed) * 0.42 +
       Math.cos(nutrient.x * 0.0014 - t * 0.11) * 0.18;
     const flowY =
       Math.cos(nutrient.x * 0.0019 + t * 0.19) * 0.4 +
       Math.sin(nutrient.y * 0.0012 + t * 0.08 + nutrient.phaseSeed) * 0.16;
-    const wobble = Math.sin(t * 1.7 + nutrient.phaseSeed) * 0.06;
-    nutrient.vx = nutrient.vx * 0.9 + (flowX + wobble) * 0.1;
-    nutrient.vy = nutrient.vy * 0.9 + flowY * 0.1;
-    if (nutrient.x < 80) nutrient.vx += 0.08;
-    if (nutrient.x > w - 80) nutrient.vx -= 0.08;
-    if (nutrient.y < 80) nutrient.vy += 0.08;
-    if (nutrient.y > h - 80) nutrient.vy -= 0.08;
-    nutrient.x = clamp(nutrient.x + nutrient.vx, WORLD_MARGIN, w - WORLD_MARGIN);
-    nutrient.y = clamp(nutrient.y + nutrient.vy, WORLD_MARGIN, h - WORLD_MARGIN);
+    // Apply flow as acceleration, then dampen velocity
+    nutrient.ax += flowX * 0.1;
+    nutrient.ay += flowY * 0.1;
+    nutrient.vx += nutrient.ax * t;
+    nutrient.vy += nutrient.ay * t;
+    nutrient.vx *= 0.9;
+    nutrient.vy *= 0.9;
+    nutrient.x += nutrient.vx;
+    nutrient.y += nutrient.vy;
+
+    // Boundary constraints (soft walls)
+    if (nutrient.x < 80) nutrient.ax += 0.08;
+    if (nutrient.x > w - 80) nutrient.ax -= 0.08;
+    if (nutrient.y < 80) nutrient.ay += 0.08;
+    if (nutrient.y > h - 80) nutrient.ay -= 0.08;
+
+    // Clamp position within world margins
+    nutrient.x = clamp(nutrient.x, WORLD_MARGIN, w - WORLD_MARGIN);
+    nutrient.y = clamp(nutrient.y, WORLD_MARGIN, h - WORLD_MARGIN);
   }
 }
 
@@ -412,19 +435,12 @@ function resolve(state: SimState, index: Index, onFeed?: (x: number, y: number) 
           nutrient.carrierId = null;
           nutrient.reservedBy = null;
           gatherer.carryingId = null;
-          // Start moving toward drop location with acceleration
-          // Calculate angle from nutrient to drop
-          const dx = drop.x - nutrient.x;
-          const dy = drop.y - nutrient.y;
-          const dist = Math.hypot(dx, dy);
-          const angle = Math.atan2(dy, dx);
-          // Set direction toward drop
-          nutrient.vx = Math.cos(angle) * 4;
-          nutrient.vy = Math.sin(angle) * 4;
-          // Dampening over time
-          nutrient.vx *= 0.96;
-          nutrient.vy *= 0.96;
-          // Deliver fade ticks - no more random delay
+          // Set acceleration toward drop location, then let physics handle movement
+          // Calculate spring-like acceleration toward drop
+          const springK = 0.05;
+          nutrient.ax = (drop.x - nutrient.x) * springK;
+          nutrient.ay = (drop.y - nutrient.y) * springK;
+          // Deliver fade ticks - smooth transition over time
           nutrient.deliverFadeTicks = 600;
           assignTask(state, gatherer, index);
         }
@@ -519,6 +535,8 @@ function major(state: SimState, index: Index): void {
       y: WORLD_MARGIN + randomOf(state) * (state.config.worldHeight - WORLD_MARGIN * 2),
       vx: 0,
       vy: 0,
+      ax: 0,
+      ay: 0,
       food: min,
       phase: 'ripe',
       rotLeft: 0,

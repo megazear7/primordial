@@ -4,6 +4,20 @@ A hands-off microbial colony simulation. Glowing colonies send flagellates out t
 
 This is stage 1: the running world and field guide, without save slots.
 
+## Physics Rules
+
+**All objects in the game world must use acceleration-based physics:**
+
+1. **Never directly set position (x/y) or velocity (vx/vy) on any object** - these values are never assigned directly in the simulation
+2. **Only apply accelerations** - the simulation updates velocities from accelerations each frame, then updates positions from velocities
+3. **Apply dampening** - velocities naturally decay over time unless actively accelerated
+4. **Physics flow**:
+   - Acceleration changes velocity (vx += ax * dt, vy += ay * dt)
+   - Dampening reduces velocity (vx *= damping, vy *= damping)
+   - Velocity changes position (x += vx, y += vy)
+
+This ensures smooth, physically consistent movement for all game objects (nutrients, gatherers, etc.).
+
 ## Run locally
 
 ```bash
@@ -76,6 +90,7 @@ The build targets ES2020, but older Samsung Tizen and Fire TV Silk browsers may 
 - `src/render` is the camera, Pixi scene, water filter, HUD, and input.
 - Fixed 60 Hz simulation steps, independent of the display rate. A slow frame runs at most three steps so it cannot spiral.
 - The world is 6400×4200. The camera starts centered on a colony, zoomed so gatherers stay readable on a phone and a television. Drag, pinch, wheel, and keys pan and zoom, clamped to the slide. The minimap sits in a corner and scales with the layout.
+- **All simulation physics use acceleration-based updates**: velocities change from accelerations each frame, positions change from velocities. No objects are teleported.
 - One full-screen WebGL filter does ripple refraction, caustics, a little chromatic aberration, bloom, film grain, and an elliptical microscope vignette. Quality turns those down. Foreground and background debris are blurred on Medium and High.
 
 Warriors, thieves, and predators are not simulated yet. Colony genes already store strength, heroism, and aggressiveness for them. Vacuoles are the budded drop-off points (the old outposts), and overcrowded colonies split into mutated daughters. Births pause above 500 gatherers so a long session stays smooth. That ceiling is a stage-1 guard, not a rule from the original village.
