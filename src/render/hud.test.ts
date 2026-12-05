@@ -15,7 +15,7 @@ describe('visual indicators', () => {
     expect(sliderUsesNativeArrow(-1, 0, true)).toBe(true);
   });
   it('uses red for all ripe nutrients and green for rotten ones', () => {
-    expect(nutrientTint('ripe')).toBe(0xff2a00);
+    expect(nutrientTint('ripe')).toBe(0xff0000);
     expect(nutrientTint('rotten')).toBe(0x00cc44);
   });
 

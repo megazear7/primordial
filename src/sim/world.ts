@@ -320,13 +320,23 @@ function integrate(state: SimState, index: Index): void {
     if (nutrient.carrierId != null) {
       const carrier = index.gathererById.get(nutrient.carrierId);
       if (carrier && carrier.alive) {
-        const speed = Math.hypot(carrier.vx, carrier.vy);
-        const angle = speed > 0.08 ? Math.atan2(carrier.vy, carrier.vx) : 0;
-        const tailOffset = 14;
-        nutrient.x = carrier.x - Math.cos(angle) * tailOffset;
-        nutrient.y = carrier.y - Math.sin(angle) * tailOffset;
-        nutrient.vx = 0;
-        nutrient.vy = 0;
+        // Snap to carrier position when very close (to maintain food delivery logic)
+        const dist = distance(nutrient.x, nutrient.y, carrier.x, carrier.y);
+        if (dist < 4) {
+          nutrient.x = carrier.x;
+          nutrient.y = carrier.y;
+        } else {
+          // Trailing effect: gradually move toward position behind carrier
+          // Calculate target position behind carrier based on movement direction
+          const speed = Math.hypot(carrier.vx, carrier.vy);
+          const angle = speed > 0.08 ? Math.atan2(carrier.vy, carrier.vx) : 0;
+          const tailOffset = 14;
+          const targetX = carrier.x - Math.cos(angle) * tailOffset;
+          const targetY = carrier.y - Math.sin(angle) * tailOffset;
+          // Interpolate 40% of the way toward target each frame (deterministic)
+          nutrient.x = nutrient.x * 0.6 + targetX * 0.4;
+          nutrient.y = nutrient.y * 0.6 + targetY * 0.4;
+        }
         continue;
       }
       nutrient.carrierId = null;
@@ -402,13 +412,20 @@ function resolve(state: SimState, index: Index, onFeed?: (x: number, y: number) 
           nutrient.carrierId = null;
           nutrient.reservedBy = null;
           gatherer.carryingId = null;
-          if (drop.isColony) {
-            nutrient.x = gatherer.x;
-            nutrient.y = gatherer.y;
-          }
+          // Start moving toward drop location with acceleration
+          // Calculate angle from nutrient to drop
+          const dx = drop.x - nutrient.x;
+          const dy = drop.y - nutrient.y;
+          const dist = Math.hypot(dx, dy);
+          const angle = Math.atan2(dy, dx);
+          // Set direction toward drop
+          nutrient.vx = Math.cos(angle) * 4;
+          nutrient.vy = Math.sin(angle) * 4;
+          // Dampening over time
+          nutrient.vx *= 0.96;
+          nutrient.vy *= 0.96;
+          // Deliver fade ticks - no more random delay
           nutrient.deliverFadeTicks = 600;
-          nutrient.vx = 0;
-          nutrient.vy = 0;
           assignTask(state, gatherer, index);
         }
       }
