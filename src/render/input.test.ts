@@ -23,7 +23,7 @@ describe('menu input', () => {
       canvas, camera: new Camera(100, 100), getScreen: () => ({ w: 100, h: 100 }),
       getLayout: () => 'tv', isMenuFocused: () => true, isMinimapFocused: () => false,
       onMenuArrow, onOpenMenu: vi.fn(), onFocusMenu: vi.fn(), onCloseMenu,
-      onFocusSlide: vi.fn(), onUser: vi.fn(),
+      onFocusSlide: vi.fn(), onUser: vi.fn(), onTogglePause: vi.fn(), onResetCamera: vi.fn(),
     });
     const send = (code: string, key = code) => {
       const event = { code, key, target: new Input(), preventDefault: vi.fn() };

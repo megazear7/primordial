@@ -141,6 +141,7 @@ export interface SimState {
   gatherers: GathererState[];
   nutrients: NutrientState[];
   vacuoles: VacuoleState[];
+  paused: boolean;
 }
 
 export const TICK_HZ = 60;
