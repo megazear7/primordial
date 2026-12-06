@@ -10,6 +10,7 @@ export interface Hud {
   setLayout(layout: LayoutMode): void;
   setQuality(quality: QualityName, quiet?: boolean): void;
   setWaterSettings(settings: WaterSettings): void;
+  setPaused(paused: boolean): void;
   update(state: SimState, fps: number, layout: LayoutMode): void;
   drawMap(state: SimState, camera: Camera, screen: ScreenSize): void;
   isMenuFocused(): boolean;
@@ -286,13 +287,18 @@ export function mountHud(
     setWaterSettings(next) {
       displayWaterSettings(next);
     },
+    setPaused(paused) {
+      if (paused) hint.textContent = 'Paused · Space to resume';
+      else if (hintText) hint.textContent = hintText;
+    },
     update(state, fps, layout) {
       const seconds = Math.floor(state.tick / 60);
       const clock = `${Math.floor(seconds / 60)}:${(seconds % 60).toString().padStart(2, '0')}`;
       const vacuoles = state.vacuoles.length ? ` · ${state.vacuoles.length} vacuoles` : '';
+      const pausedText = state.paused ? 'PAUSED · ' : '';
       const text = `${state.colonies.length} colonies · ${state.gatherers.length} gatherers · ${state.nutrients.length} nutrients${vacuoles} · ${clock} · ${Math.round(fps)} fps`;
       if (text !== statsText) {
-        stats.textContent = text;
+        stats.textContent = pausedText + text;
         statsText = text;
       }
       this.setLayout(layout);
@@ -375,8 +381,8 @@ export function mountHud(
 function hintFor(layout: LayoutMode): string {
   if (layout === 'phone') return 'Drag to pan · pinch to zoom';
   if (layout === 'tablet') return 'Drag to pan · pinch or scroll to zoom';
-  if (layout === 'tv') return 'Arrows pan · +/− zoom · Enter options · Esc back';
-  return 'Drag to pan · scroll to zoom · arrows pan · +/− zoom';
+  if (layout === 'tv') return 'Arrows pan · +/- zoom · 0 reset · Space pause · Enter options · Esc back';
+  return 'Drag to pan · scroll to zoom · arrows pan · +/- zoom · 0 reset · Space pause';
 }
 
 export function drawMinimap(canvas: HTMLCanvasElement, state: SimState, camera: Camera, screen: ScreenSize): void {

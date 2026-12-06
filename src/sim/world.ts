@@ -70,6 +70,7 @@ export function createWorld(overrides: Partial<SimConfig> = {}): SimState {
     gatherers: [],
     nutrients: [],
     vacuoles: [],
+    paused: false,
   };
 
   placeColonies(state);
@@ -82,6 +83,7 @@ export function createWorld(overrides: Partial<SimConfig> = {}): SimState {
 }
 
 export function stepWorld(state: SimState, onFeed?: (x: number, y: number) => void): void {
+  if (state.paused) return;
   state.tick += 1;
   for (const gatherer of state.gatherers) {
     if (!gatherer.alive) continue;
