@@ -383,7 +383,7 @@ export function drawMinimap(canvas: HTMLCanvasElement, state: SimState, camera: 
   const cssWidth = canvas.clientWidth;
   const cssHeight = canvas.clientHeight;
   if (cssWidth < 2 || cssHeight < 2) return;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, 4);
   const pixelWidth = Math.max(1, Math.round(cssWidth * dpr));
   const pixelHeight = Math.max(1, Math.round(cssHeight * dpr));
   if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {

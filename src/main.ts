@@ -7,7 +7,7 @@ import { frameTiming } from './render/frame-timing';
 import { createGuide } from './render/guide';
 import { mountHud } from './render/hud';
 import { attachInput } from './render/input';
-import { chooseResolution, currentDeviceProfile, loadQuality, QUALITY_PRESETS, saveQuality } from './render/quality';
+import { chooseCausticResolution, chooseRenderResolution, currentDeviceProfile, loadQuality, QUALITY_PRESETS, saveQuality } from './render/quality';
 import type { QualityName } from './render/quality';
 import { Scene } from './render/scene';
 import { createTextures } from './render/textures';
@@ -33,7 +33,7 @@ async function boot(root: HTMLElement): Promise<void> {
   reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   quality = loadQuality();
   const profile = currentDeviceProfile();
-  const resolution = chooseResolution(quality, profile.width, profile.height, profile.dpr);
+  const resolution = chooseRenderResolution(profile.width, profile.height, profile.dpr);
 
   const app = new Application();
   try {
@@ -155,6 +155,7 @@ async function boot(root: HTMLElement): Promise<void> {
     water.time = now / 1000;
     water.setResolution(app.renderer.width, app.renderer.height);
     scene.sync(state, camera, now / 1000, screen, layout);
+    water.renderCaustics(app.renderer);
     hud.update(state, fps, layout);
     hud.drawMap(state, camera, screen);
     if (hud.isGuideOpen()) drawGuide((now / 1000) * motion);
@@ -164,8 +165,9 @@ async function boot(root: HTMLElement): Promise<void> {
 }
 
 function applyQuality(app: Application, scene: Scene, water: WaterFilter): void {
-  const resolution = chooseResolution(quality, window.innerWidth, window.innerHeight, window.devicePixelRatio || 1);
-  app.renderer.resize(window.innerWidth, window.innerHeight, resolution);
+  const dpr = window.devicePixelRatio || 1;
+  app.renderer.resize(window.innerWidth, window.innerHeight, chooseRenderResolution(window.innerWidth, window.innerHeight, dpr));
+  water.setCausticResolution(chooseCausticResolution(quality, window.innerWidth, window.innerHeight, dpr));
   scene.setQuality(QUALITY_PRESETS[quality]);
   water.applyPreset(QUALITY_PRESETS[quality], reducedMotion);
 }

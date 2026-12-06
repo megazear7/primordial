@@ -73,17 +73,29 @@ export function detectDefaultQuality(profile: DeviceProfile): QualityName {
   return 'high';
 }
 
-export function chooseResolution(quality: QualityName, width: number, height: number, dpr: number): number {
+// Generous enough for every phone, tablet, laptop and 5K display at its native density.
+const MAX_RENDER_PIXELS = 5120 * 2880;
+
+/** Creatures, edges and the water composite always draw at the screen's own pixel density. */
+export function chooseRenderResolution(width: number, height: number, dpr: number): number {
+  return capResolution(Math.min(Math.max(dpr, 0.5), 4), width, height, MAX_RENDER_PIXELS);
+}
+
+/** Only the costly caustic web scales with quality; it is upsampled smoothly, never blocky. */
+export function chooseCausticResolution(quality: QualityName, width: number, height: number, dpr: number): number {
   const caps = {
     low: { maxDpr: 1, maxPixels: 1920 * 1080 },
     medium: { maxDpr: 1.5, maxPixels: 2560 * 1440 },
     high: { maxDpr: 2, maxPixels: 3840 * 2160 },
   } as const;
   const cap = caps[quality];
-  let resolution = Math.min(Math.max(dpr, 0.5), cap.maxDpr);
-  const pixels = width * height * resolution * resolution;
-  if (pixels > cap.maxPixels && width * height > 0) {
-    resolution = Math.sqrt(cap.maxPixels / (width * height));
+  const resolution = capResolution(Math.min(Math.max(dpr, 0.5), cap.maxDpr), width, height, cap.maxPixels);
+  return Math.min(resolution, chooseRenderResolution(width, height, dpr));
+}
+
+function capResolution(resolution: number, width: number, height: number, maxPixels: number): number {
+  if (width * height * resolution * resolution > maxPixels && width * height > 0) {
+    resolution = Math.sqrt(maxPixels / (width * height));
   }
   return Math.max(0.5, Math.round(resolution * 100) / 100);
 }
