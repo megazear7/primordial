@@ -87,7 +87,7 @@ export function mountHud(
                 </fieldset>`).join('')}
             </div>
             <div class="water-actions">
-              <button type="button" class="water-reset">Restore defaults</button>
+              <button type="button" class="water-reset">Reset to defaults</button>
               <button type="button" class="water-copy">Copy JSON</button>
             </div>
             <p class="water-status" role="status" aria-live="polite"></p>
