@@ -73,8 +73,13 @@ float noise2(vec2 p) {
              mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 
-float caustics(vec2 p) {
-  p += (vec2(noise2(p * 0.7), noise2(p * 0.7 + 19.0)) - 0.5) * 0.45;
+// t only ever advances smoothly, and every cell point wobbles at its own
+// hash-derived rate, so the web keeps morphing without a global loop or jump.
+float caustics(vec2 p, float t) {
+  p += (vec2(
+    noise2(p * 0.7 + vec2(t * 0.045, -t * 0.03)),
+    noise2(p * 0.7 + vec2(-t * 0.035, t * 0.04) + 19.0)
+  ) - 0.5) * 0.45;
   vec2 cell = floor(p);
   vec2 local = fract(p);
   float nearest = 10.0;
@@ -83,7 +88,8 @@ float caustics(vec2 p) {
     for (int x = -1; x <= 1; x++) {
       vec2 offset = vec2(float(x), float(y));
       vec2 id = cell + offset;
-      vec2 point = 0.15 + 0.7 * vec2(hash21(id), hash21(id + 37.0));
+      vec2 seed = vec2(hash21(id), hash21(id + 37.0));
+      vec2 point = 0.5 + 0.35 * sin(t * (0.22 + 0.3 * seed.yx) + 6.2831853 * seed);
       float distanceToPoint = length(offset + point - local);
       nextNearest = min(nextNearest, max(nearest, distanceToPoint));
       nearest = min(nearest, distanceToPoint);
@@ -157,9 +163,9 @@ void main(void) {
   vec2 world = (px - uResolution * 0.5) / uCamera.z + uCamera.xy;
   vec2 cuv = world * (0.008 / uCaustics.y);
   float ct = uEffectTime.y;
-  float caustic = caustics(cuv + vec2(ct * 0.06, -ct * 0.04));
+  float caustic = caustics(cuv + vec2(ct * 0.06, -ct * 0.04), ct);
   if (uLowQuality < 0.5) {
-    caustic += caustics(cuv * 1.37 + vec2(-ct * 0.035, ct * 0.05) + 23.0) * 0.4;
+    caustic += caustics(cuv * 1.37 + vec2(-ct * 0.035, ct * 0.05) + 23.0, ct * 0.83 + 41.0) * 0.4;
   }
   float depth = clamp(px.y / max(uResolution.y, 1.0), 0.0, 1.0);
 
