@@ -88,6 +88,7 @@ async function boot(root: HTMLElement): Promise<void> {
   });
   hud.setQuality(quality);
   hud.setWaterSettings(waterSettings);
+  hud.setPaused(state.paused);
   const drawGuide = createGuide(app, textures, hud.element);
 
   const input = attachInput({
@@ -104,6 +105,18 @@ async function boot(root: HTMLElement): Promise<void> {
     onFocusSlide: () => hud.focusSlide(app.canvas),
     onUser: () => {
       cameraTouched = true;
+    },
+    onTogglePause: () => {
+      state.paused = !state.paused;
+      hud.setPaused(state.paused);
+    },
+    onResetCamera: () => {
+      camera.x = camera.worldWidth / 2;
+      camera.y = camera.worldHeight / 2;
+      camera.zoom = defaultZoom(window.innerWidth, window.innerHeight, layout);
+      camera.clamp(screenOf());
+      camera.setViewport(screenOf());
+      cameraTouched = false;
     },
   });
 
@@ -143,7 +156,7 @@ async function boot(root: HTMLElement): Promise<void> {
     input.update(dt);
     accumulator += dt;
     let steps = 0;
-    while (accumulator >= step && steps < 3) {
+    while (accumulator >= step && steps < 3 && !state.paused) {
       stepWorld(state, (x, y) => scene.recordFeed(x, y, camera, screenOf()));
       accumulator -= step;
       steps += 1;

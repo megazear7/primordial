@@ -19,6 +19,8 @@ export interface InputOptions {
   onCloseMenu: () => void;
   onFocusSlide: () => void;
   onUser: () => void;
+  onTogglePause: () => void;
+  onResetCamera: () => void;
 }
 
 export function attachInput(options: InputOptions): InputController {
@@ -99,6 +101,16 @@ export function attachInput(options: InputOptions): InputController {
       } else if (arrow && options.onMenuArrow(arrow.x, arrow.y)) {
         event.preventDefault();
       }
+      return;
+    }
+    if (event.code === 'Space' && event.key === ' ') {
+      event.preventDefault();
+      options.onTogglePause();
+      return;
+    }
+    if (event.key === '0') {
+      event.preventDefault();
+      options.onResetCamera();
       return;
     }
     if (event.code === 'Home') {
