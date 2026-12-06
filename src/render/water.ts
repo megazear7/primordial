@@ -1,4 +1,5 @@
-import { Filter, GlProgram, UniformGroup } from 'pixi.js';
+import { Container, Filter, GlProgram, RenderTexture, Sprite, Texture, UniformGroup } from 'pixi.js';
+import type { Renderer } from 'pixi.js';
 import type { Camera } from './camera';
 import type { QualityPreset } from './quality';
 import type { WaterSettings } from './water-settings';
@@ -28,34 +29,7 @@ void main(void) {
 }
 `;
 
-const FRAGMENT = `
-in vec2 vTextureCoord;
-out vec4 finalColor;
-
-uniform sampler2D uTexture;
-uniform vec4 uInputClamp;
-uniform vec4 uInputSize;
-uniform vec4 uOutputFrame;
-uniform vec2 uResolution;
-uniform vec3 uCamera;
-
-uniform float uTime;
-uniform vec4 uEffectTime;
-uniform float uSheenTime;
-uniform float uRipple;
-uniform float uCaustic;
-uniform float uBloom;
-uniform float uGrain;
-uniform vec3 uFlow;
-uniform vec3 uCaustics;
-uniform vec3 uShafts;
-uniform vec3 uMurk;
-uniform vec3 uSheen;
-uniform float uLowQuality;
-uniform float uHighQuality;
-uniform float uPhone;
-uniform vec4 uRings[8];
-
+const NOISE = `
 float hash21(vec2 p) {
   if (uPhone > 0.5) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -72,7 +46,24 @@ float noise2(vec2 p) {
   return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
              mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
 }
+`;
 
+// Both caustic layers add up to at most 1.4; the 8-bit buffer stores them scaled into 0..1.
+const CAUSTIC_RANGE = '1.4';
+
+const CAUSTIC_FRAGMENT = `
+in vec2 vTextureCoord;
+out vec4 finalColor;
+
+uniform vec4 uInputSize;
+uniform vec4 uOutputFrame;
+uniform vec2 uResolution;
+uniform vec3 uCamera;
+uniform vec4 uEffectTime;
+uniform vec3 uCaustics;
+uniform float uLowQuality;
+uniform float uPhone;
+${NOISE}
 // t only ever advances smoothly, and every cell point wobbles at its own
 // hash-derived rate, so the web keeps morphing without a global loop or jump.
 float caustics(vec2 p, float t) {
@@ -99,6 +90,48 @@ float caustics(vec2 p, float t) {
   return 1.0 - smoothstep(0.01, 0.04, edge);
 }
 
+void main(void) {
+  vec2 px = vTextureCoord * uInputSize.xy + uOutputFrame.xy;
+  vec2 world = (px - uResolution * 0.5) / uCamera.z + uCamera.xy;
+  vec2 cuv = world * (0.008 / uCaustics.y);
+  float ct = uEffectTime.y;
+  float caustic = caustics(cuv + vec2(ct * 0.06, -ct * 0.04), ct);
+  if (uLowQuality < 0.5) {
+    caustic += caustics(cuv * 1.37 + vec2(-ct * 0.035, ct * 0.05) + 23.0, ct * 0.83 + 41.0) * 0.4;
+  }
+  finalColor = vec4(clamp(caustic / ${CAUSTIC_RANGE}, 0.0, 1.0), 0.0, 0.0, 1.0);
+}
+`;
+
+const FRAGMENT = `
+in vec2 vTextureCoord;
+out vec4 finalColor;
+
+uniform sampler2D uTexture;
+uniform sampler2D uCausticTexture;
+uniform vec4 uInputClamp;
+uniform vec4 uInputSize;
+uniform vec4 uOutputFrame;
+uniform vec2 uResolution;
+
+uniform float uTime;
+uniform vec4 uEffectTime;
+uniform float uSheenTime;
+uniform float uRipple;
+uniform float uCaustic;
+uniform float uBloom;
+uniform float uGrain;
+uniform vec3 uFlow;
+uniform vec3 uCaustics;
+uniform vec3 uShafts;
+uniform vec3 uMurk;
+uniform vec3 uSheen;
+uniform float uLowQuality;
+uniform float uHighQuality;
+uniform float uPhone;
+uniform vec4 uRings[8];
+
+${NOISE}
 vec3 tap(vec2 uv) {
   return texture(uTexture, clamp(uv, uInputClamp.xy, uInputClamp.zw)).rgb;
 }
@@ -160,13 +193,8 @@ void main(void) {
     bloom *= smoothstep(0.42, 0.92, luma);
   }
 
-  vec2 world = (px - uResolution * 0.5) / uCamera.z + uCamera.xy;
-  vec2 cuv = world * (0.008 / uCaustics.y);
-  float ct = uEffectTime.y;
-  float caustic = caustics(cuv + vec2(ct * 0.06, -ct * 0.04), ct);
-  if (uLowQuality < 0.5) {
-    caustic += caustics(cuv * 1.37 + vec2(-ct * 0.035, ct * 0.05) + 23.0, ct * 0.83 + 41.0) * 0.4;
-  }
+  // Caustics come from their own pass, bilinearly upsampled from the quality-scaled buffer.
+  float caustic = texture(uCausticTexture, clamp(screenUv, 0.0, 1.0)).r * ${CAUSTIC_RANGE};
   float depth = clamp(px.y / max(uResolution.y, 1.0), 0.0, 1.0);
 
   float shaft = 0.0;
@@ -221,6 +249,11 @@ interface WaterUniforms {
 export class WaterFilter {
   readonly filter: Filter;
   private readonly uniforms: WaterUniforms;
+  private readonly causticFilter: Filter;
+  private readonly causticTexture: RenderTexture;
+  private readonly causticLayer = new Container();
+  private readonly causticSurface = new Sprite(Texture.WHITE);
+  private causticResolution = 1;
   private reducedMotion = false;
   private lastTime: number | null = null;
 
@@ -250,6 +283,20 @@ export class WaterFilter {
       uRings: { value: new Float32Array(32), type: 'vec4<f32>', size: 8 },
     });
     this.uniforms = group.uniforms as WaterUniforms;
+    this.causticTexture = RenderTexture.create({ width: 1, height: 1, resolution: 1, dynamic: true, scaleMode: 'linear' });
+    this.causticFilter = new Filter({
+      glProgram: GlProgram.from({
+        vertex: VERTEX,
+        fragment: CAUSTIC_FRAGMENT,
+        name: 'primordial-caustics',
+        preferredVertexPrecision: 'highp',
+        preferredFragmentPrecision: 'highp',
+      }),
+      resources: { waterUniforms: group },
+      resolution: 'inherit',
+    });
+    this.causticLayer.addChild(this.causticSurface);
+    this.causticLayer.filters = [this.causticFilter];
     this.filter = new Filter({
       glProgram: GlProgram.from({
         vertex: VERTEX,
@@ -258,9 +305,35 @@ export class WaterFilter {
         preferredVertexPrecision: 'highp',
         preferredFragmentPrecision: 'highp',
       }),
-      resources: { waterUniforms: group },
+      resources: { waterUniforms: group, uCausticTexture: this.causticTexture.source },
       padding: 4,
+      // Everything under the water (creatures, edges, nutrients) is drawn into this
+      // filter's texture, so it must match the screen's pixel density and antialiasing.
+      resolution: 'inherit',
+      antialias: 'inherit',
     });
+  }
+
+  /** The caustic web is the costly part of the water, so it renders at its own, quality-scaled density. */
+  setCausticResolution(resolution: number): void {
+    this.causticResolution = Math.max(0.25, resolution);
+  }
+
+  renderCaustics(renderer: Renderer): void {
+    const width = Math.max(1, this.uniforms.uResolution[0]);
+    const height = Math.max(1, this.uniforms.uResolution[1]);
+    const source = this.causticTexture.source;
+    const resolution = this.causticResolution;
+    if (
+      source.pixelWidth !== Math.round(width * resolution)
+      || source.pixelHeight !== Math.round(height * resolution)
+      || source.resolution !== resolution
+    ) {
+      this.causticTexture.resize(width, height, resolution);
+    }
+    this.causticSurface.width = width;
+    this.causticSurface.height = height;
+    renderer.render({ container: this.causticLayer, target: this.causticTexture, clear: true });
   }
 
   set time(value: number) {
@@ -288,13 +361,13 @@ export class WaterFilter {
 
   setPhoneMode(phone: boolean): void {
     this.uniforms.uPhone = phone ? 1 : 0;
-    this.filter.resolution = phone ? 'inherit' : 1;
   }
 
   applyPreset(preset: QualityPreset, reducedMotion: boolean): void {
     this.reducedMotion = reducedMotion;
     this.uniforms.uLowQuality = preset.name === 'low' ? 1 : 0;
     this.uniforms.uHighQuality = preset.name === 'high' ? 1 : 0;
+    this.filter.antialias = preset.name === 'low' ? 'off' : 'inherit';
     const calm = reducedMotion ? 0.4 : 1;
     this.uniforms.uRipple = preset.ripple * calm;
     this.uniforms.uCaustic = preset.caustic * (reducedMotion ? 0.65 : 1);

@@ -5,16 +5,24 @@ import { Camera } from './camera';
 import { WaterFilter } from './water';
 import { defaultWaterSettings } from './water-settings';
 
-const shader = vi.hoisted(() => ({ fragment: '' }));
+const shader = vi.hoisted(() => ({ fragment: '', caustics: '' }));
 vi.mock('pixi.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('pixi.js')>(),
   GlProgram: {
-    from: (options: { fragment: string }) => {
-      shader.fragment = options.fragment;
+    from: (options: { fragment: string; name: string }) => {
+      if (options.name === 'primordial-caustics') shader.caustics = options.fragment;
+      else shader.fragment = options.fragment;
       return {};
     },
   },
-  Filter: class { resolution: number | 'inherit' = 1; },
+  Filter: class {
+    resolution: number | 'inherit' = 1;
+    antialias: string = 'off';
+    resources: Record<string, unknown> = {};
+    constructor(options: Partial<{ resolution: number | 'inherit'; antialias: string; resources: Record<string, unknown> }> = {}) {
+      Object.assign(this, options);
+    }
+  },
 }));
 
 type WaterInternals = {
@@ -26,18 +34,53 @@ type WaterInternals = {
 };
 
 describe('water filter', () => {
-  it('uses stable phone noise and full filter resolution', () => {
+  it('uses stable phone noise in both passes', () => {
     const water = new WaterFilter();
     const uniforms = (water as unknown as WaterInternals).uniforms;
-    expect(shader.fragment).toContain('if (uPhone > 0.5)');
-    expect(shader.fragment).toContain('fract(vec3(p.xyx) * 0.1031)');
-    expect(shader.fragment).toContain('return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453)');
+    for (const fragment of [shader.fragment, shader.caustics]) {
+      expect(fragment).toContain('if (uPhone > 0.5)');
+      expect(fragment).toContain('fract(vec3(p.xyx) * 0.1031)');
+      expect(fragment).toContain('return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453)');
+    }
     water.setPhoneMode(true);
     expect(uniforms.uPhone).toBe(1);
-    expect(water.filter.resolution).toBe('inherit');
     water.setPhoneMode(false);
     expect(uniforms.uPhone).toBe(0);
-    expect(water.filter.resolution).toBe(1);
+  });
+
+  it('draws the scene under the water at full screen density with antialiasing on every device', () => {
+    const water = new WaterFilter();
+    expect(water.filter.resolution).toBe('inherit');
+    expect(water.filter.antialias).toBe('inherit');
+    for (const phone of [true, false]) {
+      water.setPhoneMode(phone);
+      expect(water.filter.resolution).toBe('inherit');
+    }
+    water.applyPreset(QUALITY_PRESETS.low, false);
+    expect(water.filter.antialias).toBe('off');
+    expect(water.filter.resolution).toBe('inherit');
+    water.applyPreset(QUALITY_PRESETS.high, false);
+    expect(water.filter.antialias).toBe('inherit');
+  });
+
+  it('renders caustics into a smoothly filtered buffer at their own resolution', () => {
+    const water = new WaterFilter();
+    const internals = water as unknown as { causticTexture: Texture };
+    expect(water.filter.resources.uCausticTexture).toBe(internals.causticTexture.source);
+    expect(internals.causticTexture.source.scaleMode).toBe('linear');
+    expect(shader.fragment).toContain('uniform sampler2D uCausticTexture;');
+    expect(shader.fragment).toContain('texture(uCausticTexture, clamp(screenUv, 0.0, 1.0)).r * 1.4');
+    expect(shader.fragment).not.toContain('float caustics(');
+    expect(shader.caustics).toContain('vec4(clamp(caustic / 1.4, 0.0, 1.0), 0.0, 0.0, 1.0)');
+
+    const render = vi.fn();
+    water.setResolution(390, 844);
+    water.setCausticResolution(2);
+    water.renderCaustics({ render } as unknown as Parameters<WaterFilter['renderCaustics']>[0]);
+    expect(render).toHaveBeenCalledWith(expect.objectContaining({ target: internals.causticTexture, clear: true }));
+    expect(internals.causticTexture.source.pixelWidth).toBe(780);
+    expect(internals.causticTexture.source.pixelHeight).toBe(1688);
+    expect(internals.causticTexture.frame.width).toBe(390);
   });
 
   it('remaps only caustics settings when sending them to the shader', () => {
@@ -129,10 +172,10 @@ describe('water filter', () => {
     camera.zoom = 0.5;
     water.setCamera(camera);
     expect([...uniforms.uCamera]).toEqual([1400, 987, 0.5]);
-    expect(shader.fragment).toContain('vec2 world = (px - uResolution * 0.5) / uCamera.z + uCamera.xy');
-    expect(shader.fragment).toContain('vec2 cuv = world * (0.008 / uCaustics.y)');
-    expect(shader.fragment).toContain('caustics(cuv +');
-    expect(shader.fragment).toContain('caustics(cuv * 1.37 +');
+    expect(shader.caustics).toContain('vec2 world = (px - uResolution * 0.5) / uCamera.z + uCamera.xy');
+    expect(shader.caustics).toContain('vec2 cuv = world * (0.008 / uCaustics.y)');
+    expect(shader.caustics).toContain('caustics(cuv +');
+    expect(shader.caustics).toContain('caustics(cuv * 1.37 +');
     for (const [x, y, zoom] of [[1234, 987, 2], [1400, 987, 0.5]]) {
       const world = [1500, 1100];
       const resolution = [800, 600];
@@ -143,7 +186,7 @@ describe('water filter', () => {
 
   it('draws narrow cellular edges as a bright web with warm sunlight', () => {
     new WaterFilter();
-    const pattern = shader.fragment.slice(shader.fragment.indexOf('float caustics('), shader.fragment.indexOf('vec3 tap('));
+    const pattern = shader.caustics.slice(shader.caustics.indexOf('float caustics('), shader.caustics.indexOf('void main('));
     expect(pattern).toContain('float edge = nextNearest - nearest');
     expect(pattern).toContain('1.0 - smoothstep(0.01, 0.04, edge)');
     expect(pattern).not.toContain('abs(n - 0.52)');
@@ -154,12 +197,12 @@ describe('water filter', () => {
 
   it('evolves the caustic web over time with smoothly wobbling cell points', () => {
     new WaterFilter();
-    const pattern = shader.fragment.slice(shader.fragment.indexOf('float caustics('), shader.fragment.indexOf('vec3 tap('));
+    const pattern = shader.caustics.slice(shader.caustics.indexOf('float caustics('), shader.caustics.indexOf('void main('));
     expect(pattern).toContain('float caustics(vec2 p, float t)');
     expect(pattern).toContain('noise2(p * 0.7 + vec2(t * 0.045, -t * 0.03))');
     expect(pattern).toContain('vec2 point = 0.5 + 0.35 * sin(t * (0.22 + 0.3 * seed.yx) + 6.2831853 * seed)');
-    expect(shader.fragment).toContain('caustics(cuv + vec2(ct * 0.06, -ct * 0.04), ct)');
-    expect(shader.fragment).toContain('+ 23.0, ct * 0.83 + 41.0)');
+    expect(shader.caustics).toContain('caustics(cuv + vec2(ct * 0.06, -ct * 0.04), ct)');
+    expect(shader.caustics).toContain('+ 23.0, ct * 0.83 + 41.0)');
   });
 
   it('integrates speed and reduced motion without changing phase on setting changes', () => {
