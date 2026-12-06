@@ -1,3 +1,8 @@
+---
+name: git-workflow
+description: Git development workflow for this repo - always branch from latest main, open a pull request, never merge your own PRs, and clean up branches after merge. Use before starting any new work or committing changes.
+---
+
 # Git Development Workflow
 
 ## Always start new work from latest main
