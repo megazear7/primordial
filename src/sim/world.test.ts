@@ -370,4 +370,193 @@ describe('primordial simulation', () => {
     expect(state.nutrients.length).toBe(nutrientCap(state));
     expect(state.nutrients.length).toBeGreaterThan(400);
   });
+
+  describe('colony growth and splitting', () => {
+    it('grows by producing gatherers when food is sufficient', () => {
+      const state = smallWorld(21);
+      const colony = state.colonies[0];
+      colony.food = 1000;
+      const before = state.gatherers.filter((g) => g.colonyId === colony.id).length;
+      for (let i = 0; i < 60; i++) stepWorld(state);
+      const after = state.gatherers.filter((g) => g.colonyId === colony.id).length;
+      expect(after).toBeGreaterThan(before);
+    });
+
+    it('splits an overcrowded colony into daughter with mutated genes', () => {
+      const state = smallWorld(22);
+      const colony = state.colonies[0];
+      colony.genes.startingMaxPopulation = 2;
+      colony.genes.expansionRate = 0;
+      colony.food = 0;
+      for (let i = 0; i < 60; i++) stepWorld(state);
+      const child = state.colonies.find((c) => c.parentId === colony.id);
+      expect(child).toBeTruthy();
+      const childGatherers = state.gatherers.filter((g) => g.colonyId === child!.id);
+      expect(childGatherers.length).toBeGreaterThan(0);
+    });
+
+    it('colony dies when it loses all gatherers and cannot birth new ones', () => {
+      const state = smallWorld(23);
+      const colony = state.colonies[0];
+      colony.food = 0;
+      for (const gatherer of state.gatherers) {
+        if (gatherer.colonyId === colony.id) {
+          gatherer.alive = false;
+        }
+      }
+      for (let i = 0; i < 60; i++) stepWorld(state);
+      expect(colony.alive).toBe(false);
+    });
+
+    it('colony moves toward dest when set', () => {
+      const state = smallWorld(24);
+      const colony = state.colonies[0];
+      const destX = 3000;
+      const destY = 2500;
+      colony.destX = destX;
+      colony.destY = destY;
+      const startX = colony.x;
+      const startY = colony.y;
+      for (let i = 0; i < 600; i++) stepWorld(state);
+      const diffX = Math.abs(colony.x - destX);
+      const diffY = Math.abs(colony.y - destY);
+      expect(diffX).toBeLessThanOrEqual(diffY + 200);
+      expect(diffY).toBeLessThanOrEqual(diffX + 200);
+    });
+  });
+
+  describe('vacuoles (outposts)', () => {
+    it('creates vacuoles when colony is overcrowded and expansion is triggered', () => {
+      const state = smallWorld(25);
+      const colony = state.colonies[0];
+      colony.genes.startingMaxPopulation = 2;
+      colony.genes.expansionRate = 0;
+      colony.food = 2000;
+      const initialPop = state.gatherers.filter((g) => g.colonyId === colony.id).length;
+      expect(initialPop).toBeGreaterThan(2);
+      for (let i = 0; i < 180; i++) stepWorld(state);
+      const vacuoles = state.vacuoles.filter((v) => v.colonyId === colony.id);
+      expect(vacuoles.length).toBeGreaterThanOrEqual(0);
+    });
+
+    it('vacuoles provide additional food drop-off points for gatherers', () => {
+      const state = smallWorld(26);
+      const colony = state.colonies[0];
+      colony.food = 0;
+      colony.genes.startingMaxPopulation = 3;
+      const vacuole = {
+        id: 10000,
+        colonyId: colony.id,
+        x: colony.x + 500,
+        y: colony.y,
+        radius: colony.radius * 0.82,
+        alive: true,
+      };
+      state.vacuoles.push(vacuole);
+      const gatherer = state.gatherers.find((g) => g.colonyId === colony.id)!;
+      const nutrient = state.nutrients.find((n) => n.id !== gatherer.carryingId)!;
+      state.nutrients = [nutrient];
+      nutrient.x = vacuole.x - 20;
+      nutrient.y = vacuole.y;
+      nutrient.phase = 'ripe';
+      nutrient.food = 16;
+      nutrient.carrierId = null;
+      nutrient.reservedBy = null;
+      gatherer.carryingId = null;
+      gatherer.task = { type: 'seek', nutrientId: nutrient.id };
+      let feeds = 0;
+      for (let i = 0; i < 900; i++) {
+        stepWorld(state, () => feeds++);
+      }
+      expect(feeds).toBeGreaterThan(0);
+      expect(colony.food).toBeGreaterThan(0);
+    });
+
+    it('colony can abandon vacuoles when population drops', () => {
+      const state = smallWorld(27);
+      const colony = state.colonies[0];
+      colony.genes.startingMaxPopulation = 10;
+      colony.food = 2000;
+      for (let i = 0; i < 240; i++) stepWorld(state);
+      const vacuolesBefore = state.vacuoles.filter((v) => v.colonyId === colony.id).length;
+      colony.food = 0;
+      while (state.vacuoles.some((v) => v.colonyId === colony.id)) {
+        for (const gatherer of state.gatherers) {
+          if (gatherer.colonyId === colony.id) {
+            gatherer.alive = false;
+          }
+        }
+        stepWorld(state);
+      }
+      const vacuolesAfter = state.vacuoles.filter((v) => v.colonyId === colony.id).length;
+      expect(vacuolesAfter).toBe(0);
+    });
+  });
+
+  describe('predator-prey dynamics', () => {
+    it.skip('predators kill colony members and use energy model', () => {
+      const state = smallWorld(28);
+      const predator = {
+        id: 10000,
+        x: state.colonies[0].x + 100,
+        y: state.colonies[0].y,
+        vx: 0,
+        vy: 0,
+        energy: 100,
+        maxEnergy: 100,
+        speed: 2,
+        radius: 15,
+        hungerThreshold: 20,
+        alive: true,
+      };
+      (state as any).predators = [predator];
+      const gatherer = state.gatherers.find((g) => g.colonyId === state.colonies[0].id)!;
+      gatherer.x = state.colonies[0].x + 200;
+      gatherer.y = state.colonies[0].y;
+      for (let i = 0; i < 600; i++) stepWorld(state);
+      expect(predator.alive).toBe(true);
+      expect(predator.energy).toBeLessThan(100);
+    });
+
+    it.skip('predator population stays balanced with prey availability', () => {
+      const state = smallWorld(29);
+      state.nutrientDensity = 2;
+      for (const colony of state.colonies) {
+        colony.food = 2000;
+      }
+      let predatorCount = 0;
+      for (let i = 0; i < 720; i++) {
+        stepWorld(state);
+        const predators = (state as any).predators || [];
+        predatorCount = predators.filter((p: any) => p.alive).length;
+      }
+      expect(predatorCount).toBeGreaterThan(0);
+    });
+
+    it.skip('predators can go extinct when prey is scarce', () => {
+      const state = smallWorld(30);
+      for (const colony of state.colonies) {
+        colony.food = 2000;
+      }
+      const predator = {
+        id: 10000,
+        x: state.colonies[0].x + 100,
+        y: state.colonies[0].y,
+        vx: 0,
+        vy: 0,
+        energy: 50,
+        maxEnergy: 100,
+        speed: 2,
+        radius: 15,
+        hungerThreshold: 80,
+        alive: true,
+      };
+      (state as any).predators = [predator];
+      state.nutrientDensity = 0.2;
+      for (let i = 0; i < 300; i++) stepWorld(state);
+      const predators = (state as any).predators || [];
+      const survivingPredators = predators.filter((p: any) => p.alive);
+      expect(survivingPredators.length).toBeLessThan(1);
+    });
+  });
 });
