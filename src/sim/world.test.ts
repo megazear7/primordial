@@ -149,7 +149,7 @@ describe('primordial simulation', () => {
     expect(nutrient.deliverFadeTicks).toBeGreaterThan(0);
   });
 
-  it('eases a delivered nutrient onto its drop point without overshooting', () => {
+  it('sticks a delivered nutrient where it first touches the colony edge', () => {
     const state = smallWorld(11);
     const colony = state.colonies[0];
     const carrier = state.gatherers.find((item) => item.colonyId === colony.id)!;
@@ -171,16 +171,74 @@ describe('primordial simulation', () => {
 
     stepWorld(state);
     expect(carrier.carryingId).toBeNull();
+    colony.food = 0;
+    const contact = colonyRadius(1) + nutrient.radius;
     let gap = distance(nutrient.x, nutrient.y, colony.x, colony.y);
     expect(gap).toBeCloseTo(18, 1);
-    for (let i = 0; i < 240; i++) {
+    expect(nutrient.attachment?.angle).toBeNull();
+    for (let i = 0; i < 120; i++) {
       stepWorld(state);
       const next = distance(nutrient.x, nutrient.y, colony.x, colony.y);
       expect(next).toBeLessThanOrEqual(gap);
       gap = next;
     }
-    expect(gap).toBeLessThan(0.01);
+    // Stopped where its rim met the edge, not at the centre.
+    expect(gap).toBeLessThanOrEqual(contact);
+    expect(gap).toBeGreaterThan(contact - 2);
+    expect(nutrient.attachment?.angle).toBeCloseTo(Math.PI, 6);
+    const offset = nutrient.attachment!.edgeOffset;
+
+    // The colony moves and grows; the nutrient stays at the same spot on its edge.
+    colony.x += 40;
+    colony.y += 25;
+    state.gatherers.push({ ...carrier, id: carrier.id + 1000 }, { ...carrier, id: carrier.id + 2000 });
+    stepWorld(state);
+    expect(nutrient.x).toBeCloseTo(colony.x - (colonyRadius(3) + offset), 6);
+    expect(nutrient.y).toBeCloseTo(colony.y, 6);
     expect(nutrient.deliverFadeTicks).toBeGreaterThan(0);
+  });
+
+  it('sticks to a vacuole at the contact point and stays put if the vacuole is gone', () => {
+    const state = smallWorld(11);
+    const colony = state.colonies[0];
+    const carrier = state.gatherers.find((item) => item.colonyId === colony.id)!;
+    const nutrient = state.nutrients[0];
+    const vacuole = { id: 10000, colonyId: colony.id, x: colony.x + 200, y: colony.y, radius: 20, alive: true };
+    state.gatherers = [carrier];
+    state.nutrients = [nutrient];
+    state.vacuoles = [vacuole];
+    colony.genes.villagerAgility = colony.genes.villagerMaxSpeed = 0;
+    carrier.x = vacuole.x;
+    carrier.y = vacuole.y + vacuole.radius + carrier.radius;
+    carrier.vx = carrier.vy = 0;
+    carrier.carryingId = nutrient.id;
+    carrier.task = { type: 'return' };
+    nutrient.carrierId = carrier.id;
+    nutrient.phase = 'ripe';
+    nutrient.x = carrier.x;
+    nutrient.y = carrier.y + 14;
+    nutrient.vx = nutrient.vy = 0;
+
+    stepWorld(state);
+    expect(carrier.carryingId).toBeNull();
+    expect(nutrient.attachment).toMatchObject({ kind: 'vacuole', id: vacuole.id });
+    for (let i = 0; i < 120; i++) stepWorld(state);
+    expect(nutrient.attachment?.angle).toBeCloseTo(Math.PI / 2, 6);
+    const reach = distance(nutrient.x, nutrient.y, vacuole.x, vacuole.y);
+    expect(reach).toBeLessThanOrEqual(vacuole.radius + nutrient.radius);
+    expect(reach).toBeGreaterThan(vacuole.radius + nutrient.radius - 2);
+
+    vacuole.x -= 30;
+    stepWorld(state);
+    expect(nutrient.x).toBeCloseTo(vacuole.x, 6);
+    expect(distance(nutrient.x, nutrient.y, vacuole.x, vacuole.y)).toBeCloseTo(reach, 6);
+
+    vacuole.alive = false;
+    const left = { x: nutrient.x, y: nutrient.y };
+    for (let i = 0; i < 30; i++) stepWorld(state);
+    expect(nutrient.attachment).toBeNull();
+    expect(nutrient.x).toBe(left.x);
+    expect(nutrient.y).toBe(left.y);
   });
 
   it('moves nutrients without jumps through pickup, carrying, and drop-off, however long it has run', () => {
@@ -198,6 +256,7 @@ describe('primordial simulation', () => {
     const worst = { pickup: 0, carried: 0, gap: 0, dropped: 0, sliding: 0, drifting: 0, driftSpeed: 0 };
     let pickups = 0;
     let drops = 0;
+    let stuck = 0;
     for (let i = 0; i < 1500; i++) {
       stepWorld(state);
       const carriers = new Map(state.gatherers.map((item) => [item.id, item]));
@@ -216,6 +275,19 @@ describe('primordial simulation', () => {
         } else if (last.carrierId != null) {
           if (nutrient.deliverFadeTicks > 0) drops += 1;
           worst.dropped = Math.max(worst.dropped, step);
+        } else if (nutrient.attachment?.angle != null) {
+          stuck += 1;
+          // Stuck nutrients ride the edge of their body, which jumps when its population changes.
+          const { kind, id, angle, edgeOffset } = nutrient.attachment;
+          const body = kind === 'colony'
+            ? state.colonies.find((item) => item.id === id)!
+            : state.vacuoles.find((item) => item.id === id)!;
+          const edge = kind === 'colony'
+            ? colonyRadius(state.gatherers.filter((item) => item.colonyId === id).length)
+            : (body as { radius: number }).radius;
+          expect(nutrient.x).toBeCloseTo(body.x + Math.cos(angle) * (edge + edgeOffset), 6);
+          expect(nutrient.y).toBeCloseTo(body.y + Math.sin(angle) * (edge + edgeOffset), 6);
+          expect(edgeOffset).toBeLessThanOrEqual(nutrient.radius);
         } else if (nutrient.deliverFadeTicks > 0) {
           worst.sliding = Math.max(worst.sliding, step);
         } else {
@@ -227,6 +299,7 @@ describe('primordial simulation', () => {
     }
     expect(pickups).toBeGreaterThan(3);
     expect(drops).toBeGreaterThan(3);
+    expect(stuck).toBeGreaterThan(3);
     // Grabbed where it touches: only the water moves it on the pickup tick.
     expect(worst.pickup).toBeLessThan(0.2);
     // Carried and just-dropped nutrients never outrun a gatherer's top speed by more than a swing.

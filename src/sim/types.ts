@@ -97,6 +97,24 @@ export interface NutrientState {
   alive: boolean;
   /** ticks remaining until fading out after delivery to colony */
   deliverFadeTicks: number;
+  /** The colony or vacuole a delivered nutrient sticks to. Missing in older saves. */
+  attachment?: NutrientAttachment | null;
+}
+
+/**
+ * Where a delivered nutrient sits on the body it was dropped at. Until it touches the edge it
+ * slides in the body's frame; once it touches, it stays at that contact point.
+ */
+export interface NutrientAttachment {
+  kind: 'colony' | 'vacuole';
+  id: number;
+  /** Body centre as of the last tick, so a sliding nutrient rides along when the body moves. */
+  bodyX: number;
+  bodyY: number;
+  /** Set on first contact: direction from the body centre to the contact point. */
+  angle: number | null;
+  /** Distance of the contact point past the body's edge, so it stays on the edge as the body grows. */
+  edgeOffset: number;
 }
 
 /** Budded drop-off. Gatherers return food here when it is closer than the colony. */
