@@ -1,0 +1,69 @@
+#!/bin/sh
+# List every file changed versus a base ref (default origin/main): committed,
+# staged, unstaged, and untracked. Exit 1 if any changed file looks suspicious.
+#
+# Usage: scripts/check-changed-files [base-ref]
+# Set ALLOW_WORKFLOW_CHANGES=1 only when the task explicitly asks to edit
+# .github/workflows.
+
+set -u
+
+base=${1:-origin/main}
+
+if ! git rev-parse --git-dir >/dev/null 2>&1; then
+  echo "check-changed-files: not inside a git repository" >&2
+  exit 2
+fi
+
+if ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
+  echo "check-changed-files: base '$base' not found. Run: git fetch origin main" >&2
+  exit 2
+fi
+
+merge_base=$(git merge-base "$base" HEAD 2>/dev/null) || {
+  echo "check-changed-files: no merge base between '$base' and HEAD (shallow clone? run: git fetch --unshallow origin)" >&2
+  exit 2
+}
+
+files=$(
+  {
+    git diff --name-only "$merge_base" HEAD
+    git diff --name-only --cached
+    git diff --name-only
+    git ls-files --others --exclude-standard
+  } | sort -u
+)
+
+if [ -z "$files" ]; then
+  echo "No files changed versus $base."
+  exit 0
+fi
+
+echo "Files changed versus $base:"
+printf '%s\n' "$files" | sed 's/^/  /'
+
+suspicious=$(
+  printf '%s\n' "$files" | grep -E \
+    -e '^\.github/workflows/' \
+    -e '(^|/)node_modules/' \
+    -e '(^|/)(dist|build|coverage|\.vite)/' \
+    -e '\.log$' \
+    -e '(^|/)\.env' \
+    -e '(^|/)build-info\.[cm]?[jt]s$' \
+    -e '(^|/)\.DS_Store$' \
+    -e '\.tsbuildinfo$'
+)
+
+if [ "${ALLOW_WORKFLOW_CHANGES:-0}" = "1" ] && [ -n "$suspicious" ]; then
+  suspicious=$(printf '%s\n' "$suspicious" | grep -v -E '^\.github/workflows/')
+fi
+
+if [ -n "$suspicious" ]; then
+  echo
+  echo "SUSPICIOUS files (remove them from the change or explain why they are required):"
+  printf '%s\n' "$suspicious" | sed 's/^/  /'
+  exit 1
+fi
+
+echo
+echo "OK: no suspicious files."

@@ -1,0 +1,35 @@
+{
+  // Project config for OpenCode 1.19.x. The model and provider come from the
+  // user's global config (~/.config/opencode). Skills are auto-discovered from
+  // .opencode/skill/<name>/SKILL.md, so "skills" is intentionally omitted.
+  "$schema": "https://opencode.ai/config.json",
+  "instructions": ["AGENTS.md"],
+  "share": "disabled",
+  // OpenCode applies the LAST matching rule, so broad rules come first.
+  "permission": {
+    "edit": {
+      "*": "allow",
+      ".github/workflows/*": "ask",
+      ".github/workflows/**": "ask",
+      "node_modules/**": "deny",
+      "dist/**": "deny",
+      ".env*": "deny",
+      "**/build-info.*": "deny"
+    },
+    "bash": {
+      "*": "allow",
+      "rm -rf *": "ask",
+      "git reset --hard*": "ask",
+      "git clean*": "ask",
+      "git checkout -- *": "ask",
+      "git stash drop*": "ask",
+      "git push --force*": "deny",
+      "git push -f*": "deny",
+      "git push * --force*": "deny",
+      "git push * -f*": "deny",
+      "git push origin main*": "deny",
+      "gh pr merge*": "deny",
+      "gh repo delete*": "deny"
+    }
+  }
+}
