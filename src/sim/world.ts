@@ -33,6 +33,17 @@ import {
 const CELL = 200;
 const WORLD_MARGIN = 28;
 
+// Nutrient physics. Every constant is per simulation tick.
+const CARRY_TAIL = 14;
+const CARRY_SPRING = 0.02;
+const CARRY_DAMPING = 0.85;
+const CARRY_WAKE_PULL = 0.25;
+const DROP_SLIDE_SPRING = 0.01;
+const DROP_SLIDE_DAMPING = 0.9;
+const DROP_SLIDE_DECAY = 0.9;
+const WATER_FLOW = 0.01;
+const WALL_NUDGE = 0.08;
+
 interface Index {
   colonyById: Map<number, ColonyState>;
   gathererById: Map<number, GathererState>;
@@ -244,6 +255,8 @@ function fillNutrients(state: SimState, count: number): void {
       y: WORLD_MARGIN + randomOf(state) * (h - WORLD_MARGIN * 2),
       vx: 0,
       vy: 0,
+      ax: 0,
+      ay: 0,
       food,
       phase: 'ripe',
       rotLeft: 0,
@@ -314,46 +327,104 @@ function integrate(state: SimState, index: Index): void {
     gatherer.y = clamp(gatherer.y + velocity.y, WORLD_MARGIN, h - WORLD_MARGIN);
   }
 
+  // Phase of the water currents. This is a clock, never an integration step.
+  const flowTime = state.tick * 0.016;
   for (const nutrient of state.nutrients) {
     if (!nutrient.alive) continue;
-    const t = state.tick * 0.016;
+
     if (nutrient.carrierId != null) {
       const carrier = index.gathererById.get(nutrient.carrierId);
       if (carrier && carrier.alive) {
-        const speed = Math.hypot(carrier.vx, carrier.vy);
-        const angle = speed > 0.08 ? Math.atan2(carrier.vy, carrier.vx) : 0;
-        const tailOffset = 14;
-        nutrient.x = carrier.x - Math.cos(angle) * tailOffset;
-        nutrient.y = carrier.y - Math.sin(angle) * tailOffset;
-        nutrient.vx = 0;
-        nutrient.vy = 0;
+        towNutrient(nutrient, carrier);
         continue;
       }
-      nutrient.carrierId = null;
+      releaseNutrient(nutrient);
     }
+
     if (nutrient.deliverFadeTicks > 0) {
+      slideNutrient(nutrient);
       nutrient.deliverFadeTicks -= 1;
       if (nutrient.deliverFadeTicks <= 0) {
         nutrient.alive = false;
       }
       continue;
     }
+
+    // Free nutrients drift by small direct position nudges, so currents never build up speed.
     const flowX =
-      Math.sin(nutrient.y * 0.0021 + t * 0.23 + nutrient.phaseSeed) * 0.42 +
-      Math.cos(nutrient.x * 0.0014 - t * 0.11) * 0.18;
+      Math.sin(nutrient.y * 0.0021 + flowTime * 0.23 + nutrient.phaseSeed) * 0.42 +
+      Math.cos(nutrient.x * 0.0014 - flowTime * 0.11) * 0.18;
     const flowY =
-      Math.cos(nutrient.x * 0.0019 + t * 0.19) * 0.4 +
-      Math.sin(nutrient.y * 0.0012 + t * 0.08 + nutrient.phaseSeed) * 0.16;
-    const wobble = Math.sin(t * 1.7 + nutrient.phaseSeed) * 0.06;
-    nutrient.vx = nutrient.vx * 0.9 + (flowX + wobble) * 0.1;
-    nutrient.vy = nutrient.vy * 0.9 + flowY * 0.1;
-    if (nutrient.x < 80) nutrient.vx += 0.08;
-    if (nutrient.x > w - 80) nutrient.vx -= 0.08;
-    if (nutrient.y < 80) nutrient.vy += 0.08;
-    if (nutrient.y > h - 80) nutrient.vy -= 0.08;
-    nutrient.x = clamp(nutrient.x + nutrient.vx, WORLD_MARGIN, w - WORLD_MARGIN);
-    nutrient.y = clamp(nutrient.y + nutrient.vy, WORLD_MARGIN, h - WORLD_MARGIN);
+      Math.cos(nutrient.x * 0.0019 + flowTime * 0.19) * 0.4 +
+      Math.sin(nutrient.y * 0.0012 + flowTime * 0.08 + nutrient.phaseSeed) * 0.16;
+    nutrient.x += flowX * WATER_FLOW;
+    nutrient.y += flowY * WATER_FLOW;
+
+    if (nutrient.x < 80) nutrient.x += WALL_NUDGE;
+    if (nutrient.x > w - 80) nutrient.x -= WALL_NUDGE;
+    if (nutrient.y < 80) nutrient.y += WALL_NUDGE;
+    if (nutrient.y > h - 80) nutrient.y -= WALL_NUDGE;
+
+    nutrient.x = clamp(nutrient.x, WORLD_MARGIN, w - WORLD_MARGIN);
+    nutrient.y = clamp(nutrient.y, WORLD_MARGIN, h - WORLD_MARGIN);
   }
+}
+
+/**
+ * One fixed tick of a carried nutrient. A gentle spring pulls it toward a point CARRY_TAIL from
+ * its carrier along the tow line. The line starts wherever the nutrient was grabbed and leans into
+ * the carrier's wake, so the nutrient swings round to trail behind rather than snapping across.
+ */
+function towNutrient(nutrient: NutrientState, carrier: GathererState): void {
+  const dx = nutrient.x - carrier.x;
+  const dy = nutrient.y - carrier.y;
+  const reach = Math.hypot(dx, dy);
+  // Gene clamps keep speed * CARRY_WAKE_PULL below 1, so the line never flips across the carrier.
+  let lineX = (reach > 0 ? dx / reach : 0) - carrier.vx * CARRY_WAKE_PULL;
+  let lineY = (reach > 0 ? dy / reach : 0) - carrier.vy * CARRY_WAKE_PULL;
+  const lineLength = Math.hypot(lineX, lineY);
+  if (lineLength > 0) {
+    lineX /= lineLength;
+    lineY /= lineLength;
+  }
+  const targetX = carrier.x + lineX * CARRY_TAIL;
+  const targetY = carrier.y + lineY * CARRY_TAIL;
+  nutrient.ax = (targetX - nutrient.x) * CARRY_SPRING;
+  nutrient.ay = (targetY - nutrient.y) * CARRY_SPRING;
+  // Damp motion relative to the carrier, so the nutrient rides along instead of lagging further
+  // behind the faster it swims.
+  nutrient.vx = carrier.vx + (nutrient.vx - carrier.vx) * CARRY_DAMPING + nutrient.ax;
+  nutrient.vy = carrier.vy + (nutrient.vy - carrier.vy) * CARRY_DAMPING + nutrient.ay;
+  nutrient.x += nutrient.vx;
+  nutrient.y += nutrient.vy;
+}
+
+/**
+ * One fixed tick of a delivered nutrient easing toward its drop point. The push set at drop-off
+ * decays each tick; with these constants the total travel is exactly the distance to the drop point:
+ * SPRING / ((1 - DAMPING) * (1 - DECAY)) = 1.
+ */
+function slideNutrient(nutrient: NutrientState): void {
+  nutrient.vx = nutrient.vx * DROP_SLIDE_DAMPING + nutrient.ax;
+  nutrient.vy = nutrient.vy * DROP_SLIDE_DAMPING + nutrient.ay;
+  nutrient.ax *= DROP_SLIDE_DECAY;
+  nutrient.ay *= DROP_SLIDE_DECAY;
+  nutrient.x += nutrient.vx;
+  nutrient.y += nutrient.vy;
+}
+
+function stopNutrient(nutrient: NutrientState): void {
+  nutrient.vx = 0;
+  nutrient.vy = 0;
+  nutrient.ax = 0;
+  nutrient.ay = 0;
+}
+
+/** Lets go of a nutrient exactly where it is, at rest, so nothing has to correct its position. */
+function releaseNutrient(nutrient: NutrientState): void {
+  nutrient.carrierId = null;
+  nutrient.reservedBy = null;
+  stopNutrient(nutrient);
 }
 
 function resolve(state: SimState, index: Index, onFeed?: (x: number, y: number) => void): void {
@@ -362,10 +433,7 @@ function resolve(state: SimState, index: Index, onFeed?: (x: number, y: number) 
     if (gatherer.carryingId != null) {
       const carried = index.nutrientById.get(gatherer.carryingId);
       if (!carried || !carried.alive || carried.phase === 'rotten') {
-        if (carried && carried.carrierId === gatherer.id) {
-          carried.carrierId = null;
-          carried.reservedBy = null;
-        }
+        if (carried && carried.carrierId === gatherer.id) releaseNutrient(carried);
         gatherer.carryingId = null;
         if (gatherer.task.type === 'return') assignTask(state, gatherer, index);
       }
@@ -381,6 +449,8 @@ function resolve(state: SimState, index: Index, onFeed?: (x: number, y: number) 
       if (blocked) {
         assignTask(state, gatherer, index);
       } else if (distance(gatherer.x, gatherer.y, nutrient.x, nutrient.y) <= gatherer.radius + nutrient.radius) {
+        // Grab it where it touches, at rest. The tow line starts here, so there is no gap to close.
+        stopNutrient(nutrient);
         nutrient.carrierId = gatherer.id;
         nutrient.reservedBy = null;
         gatherer.carryingId = nutrient.id;
@@ -399,16 +469,12 @@ function resolve(state: SimState, index: Index, onFeed?: (x: number, y: number) 
         if (distance(gatherer.x, gatherer.y, drop.x, drop.y) <= drop.radius) {
           if (nutrient.phase !== 'rotten') colony.food += nutrient.food;
           onFeed?.(gatherer.x, gatherer.y);
-          nutrient.carrierId = null;
-          nutrient.reservedBy = null;
           gatherer.carryingId = null;
-          if (drop.isColony) {
-            nutrient.x = gatherer.x;
-            nutrient.y = gatherer.y;
-          }
+          // Drop it exactly where it is, at rest, then give it a gentle push toward the drop point.
+          releaseNutrient(nutrient);
+          nutrient.ax = (drop.x - nutrient.x) * DROP_SLIDE_SPRING;
+          nutrient.ay = (drop.y - nutrient.y) * DROP_SLIDE_SPRING;
           nutrient.deliverFadeTicks = 600;
-          nutrient.vx = 0;
-          nutrient.vy = 0;
           assignTask(state, gatherer, index);
         }
       }
@@ -502,6 +568,8 @@ function major(state: SimState, index: Index): void {
       y: WORLD_MARGIN + randomOf(state) * (state.config.worldHeight - WORLD_MARGIN * 2),
       vx: 0,
       vy: 0,
+      ax: 0,
+      ay: 0,
       food: min,
       phase: 'ripe',
       rotLeft: 0,
@@ -693,10 +761,7 @@ function killGatherer(gatherer: GathererState, state: SimState): void {
   gatherer.alive = false;
   if (gatherer.carryingId != null) {
     const nutrient = state.nutrients.find((item) => item.id === gatherer.carryingId);
-    if (nutrient && nutrient.carrierId === gatherer.id) {
-      nutrient.carrierId = null;
-      nutrient.reservedBy = null;
-    }
+    if (nutrient && nutrient.carrierId === gatherer.id) releaseNutrient(nutrient);
     gatherer.carryingId = null;
   }
   const task = gatherer.task;

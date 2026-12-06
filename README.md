@@ -4,6 +4,19 @@ A hands-off microbial colony simulation. Glowing colonies send flagellates out t
 
 This is stage 1: the running world and field guide, without save slots.
 
+## Physics Rules
+
+The simulation advances one fixed step per 60 Hz tick, and every physics constant is per tick. The world clock (`state.tick`) only drives time-varying effects such as the water currents. It is never an integration step: a spring scaled by elapsed time gets stiffer the longer the world runs, until it goes unstable.
+
+Nutrients follow these rules:
+
+1. **A state change never moves a nutrient.** Pickup, drop-off, and every other release (a carrier dying, a nutrient rotting) zero `vx`, `vy`, `ax`, and `ay` and leave `x`/`y` where they are. The new state's forces start from that exact spot, so nothing has to correct a position gap.
+2. **Carried nutrients are towed.** A gentle spring (0.02) pulls the nutrient toward a point 14 px from its gatherer along the tow line. The line starts where the nutrient was grabbed and leans into the gatherer's wake (0.25 × its velocity), so the nutrient swings round to trail behind instead of cutting across the gatherer. Damping (0.85) acts on motion relative to the gatherer, so the nutrient keeps pace rather than lagging further behind at speed.
+3. **Free nutrients drift by direct position nudges.** Water flow adds `flow × 0.01` to the position, and the soft walls nudge it by 0.08. Currents never build up velocity.
+4. **Delivered nutrients ease onto the drop point while they fade.** Drop-off sets a push of 0.01 × the distance to the colony or vacuole center. Each tick the velocity is damped by 0.9 and the push decays by 0.9, which adds up to exactly that distance with no overshoot.
+
+Gatherers and colonies steer with limited acceleration (agility) and a top speed.
+
 ## Run locally
 
 ```bash
@@ -76,6 +89,7 @@ The build targets ES2020, but older Samsung Tizen and Fire TV Silk browsers may 
 - `src/render` is the camera, Pixi scene, water filter, HUD, and input.
 - Fixed 60 Hz simulation steps, independent of the display rate. A slow frame runs at most three steps so it cannot spiral.
 - The world is 6400×4200. The camera starts centered on a colony, zoomed so gatherers stay readable on a phone and a television. Drag, pinch, wheel, and keys pan and zoom, clamped to the slide. The minimap sits in a corner and scales with the layout.
+- Nutrient physics integrate one fixed step per tick and never teleport a nutrient when it is picked up or dropped off. See [Physics Rules](#physics-rules).
 - One full-screen WebGL filter does ripple refraction, caustics, a little chromatic aberration, bloom, film grain, and an elliptical microscope vignette. Quality turns those down. Foreground and background debris are blurred on Medium and High.
 
 Warriors, thieves, and predators are not simulated yet. Colony genes already store strength, heroism, and aggressiveness for them. Vacuoles are the budded drop-off points (the old outposts), and overcrowded colonies split into mutated daughters. Births pause above 500 gatherers so a long session stays smooth. That ceiling is a stage-1 guard, not a rule from the original village.

@@ -84,6 +84,8 @@ export interface NutrientState {
   y: number;
   vx: number;
   vy: number;
+  ax: number;
+  ay: number;
   food: number;
   phase: 'ripe' | 'rotten';
   /** Major-tick countdown once rotten. Removed at 0. */

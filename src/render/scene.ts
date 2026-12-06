@@ -427,7 +427,8 @@ export class Scene {
       const t = nutrient.food / maxFood;
       view.sprite.tint = nutrientTint(nutrient.phase);
       const pulse = 1 + Math.sin(time * 2.4 + nutrient.phaseSeed) * 0.06;
-      const size = (rotten ? 16 : 18 + t * 16) * pulse;
+      // Make nutrients smaller: base size 12 for rotten, 10 + t*8 for ripe
+      const size = (rotten ? 12 : 10 + t * 8) * pulse;
       let alpha = rotten ? 0.38 : 0.9;
       if (nutrient.carrierId == null && nutrient.deliverFadeTicks > 0) {
         alpha = (nutrient.deliverFadeTicks / 600) * 0.9;
@@ -619,7 +620,7 @@ export class Scene {
 }
 
 export function nutrientTint(phase: 'ripe' | 'rotten'): number {
-  return phase === 'ripe' ? 0xff2a00 : 0x00cc44;
+  return phase === 'ripe' ? 0xff0000 : 0x00cc44;
 }
 
 function inView(x: number, y: number, camera: Camera, screen: ScreenSize, margin: number): boolean {
