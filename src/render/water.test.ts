@@ -152,6 +152,16 @@ describe('water filter', () => {
     expect(shader.fragment).toContain('color += causticLight * caustic * uCaustic * uCaustics.x');
   });
 
+  it('evolves the caustic web over time with smoothly wobbling cell points', () => {
+    new WaterFilter();
+    const pattern = shader.fragment.slice(shader.fragment.indexOf('float caustics('), shader.fragment.indexOf('vec3 tap('));
+    expect(pattern).toContain('float caustics(vec2 p, float t)');
+    expect(pattern).toContain('noise2(p * 0.7 + vec2(t * 0.045, -t * 0.03))');
+    expect(pattern).toContain('vec2 point = 0.5 + 0.35 * sin(t * (0.22 + 0.3 * seed.yx) + 6.2831853 * seed)');
+    expect(shader.fragment).toContain('caustics(cuv + vec2(ct * 0.06, -ct * 0.04), ct)');
+    expect(shader.fragment).toContain('+ 23.0, ct * 0.83 + 41.0)');
+  });
+
   it('integrates speed and reduced motion without changing phase on setting changes', () => {
     const water = new WaterFilter();
     const uniforms = (water as unknown as WaterInternals).uniforms;

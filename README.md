@@ -90,6 +90,6 @@ The build targets ES2020, but older Samsung Tizen and Fire TV Silk browsers may 
 - Fixed 60 Hz simulation steps, independent of the display rate. A slow frame runs at most three steps so it cannot spiral.
 - The world is 6400×4200. The camera starts centered on a colony, zoomed so gatherers stay readable on a phone and a television. Drag, pinch, wheel, and keys pan and zoom, clamped to the slide. The minimap sits in a corner and scales with the layout.
 - Nutrient physics integrate one fixed step per tick and never teleport a nutrient when it is picked up or dropped off. See [Physics Rules](#physics-rules).
-- One full-screen WebGL filter does ripple refraction, caustics, a little chromatic aberration, bloom, film grain, and an elliptical microscope vignette. Quality turns those down. Foreground and background debris are blurred on Medium and High.
+- One full-screen WebGL filter does ripple refraction, world-locked caustics whose light web slowly drifts and morphs (Caustics Speed sets how fast it evolves), bloom, film grain, and an elliptical microscope vignette. Quality turns those down. Foreground and background debris are blurred on Medium and High.
 
 Warriors, thieves, and predators are not simulated yet. Colony genes already store strength, heroism, and aggressiveness for them. Vacuoles are the budded drop-off points (the old outposts), and overcrowded colonies split into mutated daughters. Births pause above 500 gatherers so a long session stays smooth. That ceiling is a stage-1 guard, not a rule from the original village.
