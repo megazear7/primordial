@@ -20,7 +20,7 @@ description: Git development workflow for this repo - always branch from latest 
 
 3. Make your changes and commit them:
    ```bash
-   git add -A
+   git add <file1> <file2>   # stage files by name, never git add -A
    git commit -m "Descriptive commit message"
    ```
 
