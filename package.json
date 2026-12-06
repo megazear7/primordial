@@ -9,6 +9,7 @@
     "prebuild": "node scripts/generate-build-info.js",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "pretest": "node scripts/generate-build-info.js",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
