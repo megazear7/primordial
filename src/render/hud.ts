@@ -4,6 +4,7 @@ import type { QualityName } from './quality';
 import type { SimState } from '../sim/types';
 import { WATER_EFFECTS, WATER_PARAMETERS, defaultWaterSettings, normalizeWaterSettings } from './water-settings';
 import type { WaterEffect, WaterParameter, WaterSettings } from './water-settings';
+import { commitHash, buildDate } from '../build-info';
 
 export interface Hud {
   element: HTMLElement;
@@ -54,6 +55,7 @@ export function mountHud(
             <button type="button" class="guide-open">Field guide</button>
             <button type="button" class="water-open">Water settings</button>
           </div>
+          <p class="build-version" id="build-version">Build: <span class="commit-hash"></span> (<span class="build-date"></span>)</p>
           <div class="guide-page" hidden>
             <button type="button" class="guide-back">← Menu</button>
             <h2>Field guide</h2>
@@ -126,6 +128,9 @@ export function mountHud(
   const waterCopy = element.querySelector<HTMLButtonElement>('.water-copy')!;
   const waterStatus = element.querySelector<HTMLElement>('.water-status')!;
   const waterJson = element.querySelector<HTMLElement>('.water-json')!;
+  const buildVersion = element.querySelector<HTMLElement>('.build-version')!;
+  const commitHashEl = element.querySelector<HTMLElement>('.commit-hash')!;
+  const buildDateEl = element.querySelector<HTMLElement>('.build-date')!;
   const sliders = [...element.querySelectorAll<HTMLInputElement>('.water-controls input')];
   const frame = element.querySelector<HTMLElement>('#minimap-frame')!;
   const map = element.querySelector<HTMLCanvasElement>('#minimap')!;
@@ -135,6 +140,9 @@ export function mountHud(
   let waterSettings = defaultWaterSettings();
   let waterOnly = false;
   let tvArrowNavigation = false;
+
+  commitHashEl.textContent = commitHash;
+  buildDateEl.textContent = buildDate;
 
   const displayWaterSettings = (next: WaterSettings) => {
     waterSettings = normalizeWaterSettings(next);
