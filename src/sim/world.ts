@@ -5,6 +5,7 @@ import type {
   ColonyState,
   GathererState,
   Genes,
+  NutrientAttachment,
   NutrientState,
   SimConfig,
   SimState,
@@ -49,6 +50,7 @@ interface Index {
   gathererById: Map<number, GathererState>;
   nutrientById: Map<number, NutrientState>;
   gatherersByColony: Map<number, GathererState[]>;
+  vacuoleById: Map<number, VacuoleState>;
   vacuolesByColony: Map<number, VacuoleState[]>;
   nutrientHash: Map<number, NutrientState[]>;
 }
@@ -91,6 +93,7 @@ export function stepWorld(state: SimState, onFeed?: (x: number, y: number) => vo
   resolve(state, index, onFeed);
   if (state.tick % MAJOR_EVERY === 0) major(state, index);
   compact(state);
+  pinDeliveredNutrients(state);
 }
 
 export function foodRange(state: SimState): { min: number; max: number } {
@@ -342,7 +345,22 @@ function integrate(state: SimState, index: Index): void {
     }
 
     if (nutrient.deliverFadeTicks > 0) {
-      slideNutrient(nutrient);
+      const attachment = nutrient.attachment;
+      // Stuck nutrients are pinned to their body at the end of the step.
+      if (!attachment || attachment.angle == null) {
+        const body = attachment ? findBody(attachment, index) : null;
+        if (attachment && body) {
+          // Slide in the body's frame, so a moving body does not leave the nutrient behind.
+          nutrient.x += body.x - attachment.bodyX;
+          nutrient.y += body.y - attachment.bodyY;
+          attachment.bodyX = body.x;
+          attachment.bodyY = body.y;
+        } else if (attachment) {
+          nutrient.attachment = null;
+        }
+        slideNutrient(nutrient);
+        if (attachment && body) stickOnContact(nutrient, attachment, body);
+      }
       nutrient.deliverFadeTicks -= 1;
       if (nutrient.deliverFadeTicks <= 0) {
         nutrient.alive = false;
@@ -413,6 +431,72 @@ function slideNutrient(nutrient: NutrientState): void {
   nutrient.y += nutrient.vy;
 }
 
+interface Body {
+  x: number;
+  y: number;
+  /** Radius of the drawn edge. */
+  edge: number;
+}
+
+type BodyIndex = Pick<Index, 'colonyById' | 'vacuoleById' | 'gatherersByColony'>;
+
+function findBody(attachment: NutrientAttachment, index: BodyIndex): Body | null {
+  if (attachment.kind === 'colony') {
+    const colony = index.colonyById.get(attachment.id);
+    if (!colony || !colony.alive) return null;
+    return { x: colony.x, y: colony.y, edge: colonyRadius(index.gatherersByColony.get(colony.id)?.length ?? 0) };
+  }
+  const vacuole = index.vacuoleById.get(attachment.id);
+  if (!vacuole || !vacuole.alive) return null;
+  return { x: vacuole.x, y: vacuole.y, edge: vacuole.radius };
+}
+
+/** Sticks a delivered nutrient where its rim first touches the body's edge, at rest. */
+function stickOnContact(nutrient: NutrientState, attachment: NutrientAttachment, body: Body): void {
+  const dx = nutrient.x - body.x;
+  const dy = nutrient.y - body.y;
+  const reach = Math.hypot(dx, dy);
+  if (reach > body.edge + nutrient.radius) return;
+  attachment.angle = Math.atan2(dy, dx);
+  attachment.edgeOffset = reach - body.edge;
+  attachment.bodyX = body.x;
+  attachment.bodyY = body.y;
+  stopNutrient(nutrient);
+}
+
+/**
+ * Keeps each stuck nutrient at its contact point after bodies have moved, grown, or died this step.
+ * It stays the same distance past the edge, so it rides the rim as the colony grows or shrinks.
+ * If the body is gone, the nutrient stays where it last was until it fades.
+ */
+function pinDeliveredNutrients(state: SimState): void {
+  if (!state.nutrients.some((nutrient) => nutrient.attachment?.angle != null)) return;
+  const index: BodyIndex = {
+    colonyById: new Map(state.colonies.map((colony) => [colony.id, colony])),
+    vacuoleById: new Map(state.vacuoles.map((vacuole) => [vacuole.id, vacuole])),
+    gatherersByColony: new Map(),
+  };
+  for (const gatherer of state.gatherers) {
+    const list = index.gatherersByColony.get(gatherer.colonyId);
+    if (list) list.push(gatherer);
+    else index.gatherersByColony.set(gatherer.colonyId, [gatherer]);
+  }
+  for (const nutrient of state.nutrients) {
+    const attachment = nutrient.attachment;
+    if (!attachment || attachment.angle == null) continue;
+    const body = findBody(attachment, index);
+    if (!body) {
+      nutrient.attachment = null;
+      continue;
+    }
+    const reach = body.edge + attachment.edgeOffset;
+    nutrient.x = body.x + Math.cos(attachment.angle) * reach;
+    nutrient.y = body.y + Math.sin(attachment.angle) * reach;
+    attachment.bodyX = body.x;
+    attachment.bodyY = body.y;
+  }
+}
+
 function stopNutrient(nutrient: NutrientState): void {
   nutrient.vx = 0;
   nutrient.vy = 0;
@@ -475,6 +559,15 @@ function resolve(state: SimState, index: Index, onFeed?: (x: number, y: number) 
           nutrient.ax = (drop.x - nutrient.x) * DROP_SLIDE_SPRING;
           nutrient.ay = (drop.y - nutrient.y) * DROP_SLIDE_SPRING;
           nutrient.deliverFadeTicks = 600;
+          nutrient.attachment = {
+            kind: drop.isColony ? 'colony' : 'vacuole',
+            id: drop.id,
+            bodyX: drop.x,
+            bodyY: drop.y,
+            angle: null,
+            edgeOffset: 0,
+          };
+          stickOnContact(nutrient, nutrient.attachment, drop);
           assignTask(state, gatherer, index);
         }
       }
@@ -742,17 +835,30 @@ function nearestDrop(
   gatherer: GathererState,
   colony: ColonyState,
   index: Index,
-): { x: number; y: number; radius: number; isColony: boolean } {
+): { id: number; x: number; y: number; radius: number; edge: number; isColony: boolean } {
+  const colonyEdge = colonyRadius(index.gatherersByColony.get(colony.id)?.length ?? 0);
   let best = {
+    id: colony.id,
     x: colony.x,
     y: colony.y,
-    radius: colonyRadius(index.gatherersByColony.get(colony.id)?.length ?? 0),
+    radius: colonyEdge,
+    edge: colonyEdge,
     isColony: true,
     d: distance(gatherer.x, gatherer.y, colony.x, colony.y),
   };
   for (const vacuole of index.vacuolesByColony.get(colony.id) ?? []) {
     const d = distance(gatherer.x, gatherer.y, vacuole.x, vacuole.y);
-    if (d < best.d) best = { x: vacuole.x, y: vacuole.y, radius: vacuole.radius + gatherer.radius, isColony: false, d };
+    if (d < best.d) {
+      best = {
+        id: vacuole.id,
+        x: vacuole.x,
+        y: vacuole.y,
+        radius: vacuole.radius + gatherer.radius,
+        edge: vacuole.radius,
+        isColony: false,
+        d,
+      };
+    }
   }
   return best;
 }
@@ -777,6 +883,7 @@ function buildIndex(state: SimState): Index {
     gathererById: new Map(),
     nutrientById: new Map(),
     gatherersByColony: new Map(),
+    vacuoleById: new Map(),
     vacuolesByColony: new Map(),
     nutrientHash: new Map(),
   };
@@ -793,6 +900,7 @@ function buildIndex(state: SimState): Index {
   }
   for (const vacuole of state.vacuoles) {
     if (!vacuole.alive) continue;
+    index.vacuoleById.set(vacuole.id, vacuole);
     const list = index.vacuolesByColony.get(vacuole.colonyId);
     if (list) list.push(vacuole);
     else index.vacuolesByColony.set(vacuole.colonyId, [vacuole]);
