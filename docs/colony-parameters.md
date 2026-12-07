@@ -26,11 +26,11 @@ This page inventories every tunable value that governs colonies and the units th
 | Colony minimum separation | `min(780, w × 0.22, h × 0.28)` | world units | `src/sim/world.ts:127` | Minimum distance between starting colonies, where `w`/`h` are world width/height; **780 is an inline magic number**. |
 | Start placement inset | 30 | world units | `src/sim/world.ts:140–143` | Colonies spawn in the middle third of the world, inset by this amount. |
 | Start placement attempts | 48 | count | `src/sim/world.ts:139` | Rejection-sampling tries per colony; falls back to the probe furthest from all existing colonies. |
-| `genes.startingMaxPopulation` | base 12, clamp 6–24 | count | `src/sim/types.ts:150`, `src/sim/world.ts:225` | Population trigger for the colony: once live gatherers exceed it, the colony buds a vacuole or splits. |
+| `genes.startingMaxPopulation` | base 12, clamp 6–24 | count | `src/sim/types.ts:31`, `src/sim/world.ts:225` | Population trigger for the colony: once live gatherers exceed it, the colony buds a vacuole or splits. |
 | Population cap (effective) | formula | count | `src/sim/world.ts:651` | `maxPop = startingMaxPopulation + vacuoles × OUTPOST_POPULATION`; each vacuole raises the cap by 3. |
-| `genes.maxAge` (gatherer lifetime) | base `48 × TICK_HZ` = 2880 ticks, clamp 1200–6600 ticks | ticks | `src/sim/types.ts:149`, `src/sim/world.ts:226` | How long each gatherer born to this colony lives before dying of old age. |
+| `genes.maxAge` (gatherer lifetime) | base `48 × TICK_HZ` = 2880 ticks, clamp 1200–6600 ticks | ticks | `src/sim/types.ts:33`, `src/sim/world.ts:226` | How long each gatherer born to this colony lives before dying of old age. |
 | Colony lifespan | **not present** | — | — | Colonies do not age or die of old age; a colony dies only when its population hits 0 (`src/sim/world.ts:652–655`), which also kills its vacuoles. |
-| Colony death condition | pop === 0 | probability of event | `src/sim/world.ts:652–655` | Colony is removed and all its vacuoles killed when no living gatherers remain. |
+| Colony death condition | pop === 0 | condition | `src/sim/world.ts:652–655` | Colony is removed and all its vacuoles killed when no living gatherers remain. |
 | Colony drag | **not present** | — | — | Colony movement is velocity-steered with no drag term; velocity is zeroed on arrival. |
 | Colony food capacity | none | — | — | `colony.food` is an uncapped accumulator of nutrient value; there is no storage limit. |
 | Gatherer spawn rule | `food > cost` | energy | `src/sim/world.ts:641` | Checked once per second (every `MAJOR_EVERY` ticks): if the colony can pay a gatherer it spawns one. |
@@ -39,14 +39,14 @@ This page inventories every tunable value that governs colonies and the units th
 | Split color drift | ±42, clamp 40–255 | unitless (0–255 color) | `src/sim/world.ts:725–727` | Per-channel color mutation when a colony splits. |
 | Split destination search | 460 | world units | `src/sim/world.ts:730` | Distance hint for finding a split destination; fallback offset if no spot is found is `+360, +240` world units (`src/sim/world.ts:735–736`). |
 | Vacuole bud spot search | 150 | world units | `src/sim/world.ts:709` | Distance hint when picking where a new vacuole buds. |
-| `genes.adventurousness` | base 0.2, clamp 0.05–0.9 | probability | `src/sim/types.ts:152`, `src/sim/world.ts:224` | How far from home a colony places new vacuoles and split destinations, and how often its gatherers take long-haul foraging trips. |
+| `genes.adventurousness` | base 0.2, clamp 0.05–0.9 | probability | `src/sim/types.ts:30`, `src/sim/world.ts:224` | How far from home a colony places new vacuoles and split destinations, and how often its gatherers take long-haul foraging trips. |
 | `genes.expansionRate` | base 0.5, clamp 0.08–0.85 | probability per second | `src/sim/world.ts:233`, `types.ts:159` | Per-second chance an overcrowded colony with no vacuoles buds its first one, instead of splitting. |
-| `genes.villagerAggressiveness` | base 0.1, clamp 0.02–0.55 | probability per second | `src/sim/types.ts:155`, `src/sim/world.ts:230` | Per-second chance an overcrowded colony reabsorbs (kills) its newest vacuole instead of budding more. |
+| `genes.villagerAggressiveness` | base 0.1, clamp 0.02–0.55 | probability per second | `src/sim/types.ts:37`, `src/sim/world.ts:230` | Per-second chance an overcrowded colony reabsorbs (kills) its newest vacuole instead of budding more. |
 | Vacuole reabsorb margin | 2 | count | `src/sim/world.ts:669` | A vacuole is culled only when population is below `maxPop − OUTPOST_POPULATION − 2`. |
-| `genes.villagerStrength` | base 7, clamp 3–14 | unclear | `src/sim/types.ts:157`, `src/sim/world.ts:232` | Stored per colony for future warrior combat; **not read by any current behavior** (only priced into `villagerCost`). |
-| `genes.villagerHeroism` | base 0.01, clamp 0–0.08 | unclear | `src/sim/types.ts:156`, `src/sim/world.ts:231` | Stored per colony for future warrior behavior; **not read by any current behavior**. |
-| Gene mutation rate | 0.2 | probability | `src/sim/types.ts:158` | Each split, every gene is multiplied by a random factor within ±20% (multiplicative per gene). |
-| Starting gene variability | 0.5 | probability | `src/sim/types.ts:160` | Spread applied to each colony's starting genes: each gene is scaled by a random factor within ±50%. |
+| `genes.villagerStrength` | base 7, clamp 3–14 | unclear | `src/sim/types.ts:39`, `src/sim/world.ts:232` | Stored per colony for future warrior combat; **not read by any current behavior** (only priced into `villagerCost`). |
+| `genes.villagerHeroism` | base 0.01, clamp 0–0.08 | unclear | `src/sim/types.ts:38`, `src/sim/world.ts:231` | Stored per colony for future warrior behavior; **not read by any current behavior**. |
+| Gene mutation rate | 0.2 | spread | `src/sim/types.ts:158` | Each split, every gene is multiplied by a random factor within ±20% (multiplicative per gene). |
+| Starting gene variability | 0.5 | spread | `src/sim/types.ts:160` | Spread applied to each colony's starting genes: each gene is scaled by a random factor within ±50%. |
 
 ## Gatherer
 
@@ -75,7 +75,7 @@ There is no separate "Gatherer" constant block; the values below are per-entity 
 
 | Name | Value | Units | Defined at | Controls |
 |---|---|---|---|---|
-| Spawn cost | gene-priced (see colony `villagerCost`) + squared vacuole count | energy | `src/sim/world.ts:106–117` | Budding is free of food cost by itself; it happens as the overcrowding response when population exceeds the cap. |
+| Spawn cost | none | energy | `src/sim/world.ts:656–666` | Budding is free of food cost: it happens as the overcrowding response when population exceeds the cap, without deducting `colony.food` (only gatherer spawn deducts `villagerCost`). |
 | Spawn interval | 1 per second, at most | ticks | `src/sim/world.ts:96`, `src/sim/types.ts:148` | Colony logic (bud/split) runs once per `MAJOR_EVERY = 60` ticks; at most one bud or split per colony per major tick. |
 | Cap per colony (`MAX_VACUOLES`) | 6 | count | `src/sim/types.ts:163` | A colony never buds more than 6 vacuoles. |
 | Population credit (`OUTPOST_POPULATION`) | 3 | count | `src/sim/types.ts:161` | Each vacuole raises the colony's effective population cap by 3, which suppresses splitting. |
@@ -94,7 +94,7 @@ There is no separate "Gatherer" constant block; the values below are per-entity 
 |---|---|---|---|---|
 | Food value range | `min = appleValue × 10`, `max = 2 × min` | energy | `src/sim/world.ts:101–104` | How much food value each nutrient carries when ripe; with default `appleValue = 1` this is 10–20 energy. |
 | `appleValue` | 1 | multiplier | `src/sim/types.ts:172` | Scales the food value of every nutrient. |
-| `appleAgeRate` | 1 | energy per major tick | `src/sim/types.ts:173`, `src/sim/world.ts:619` | Ripe nutrients gain `rate × 0.1` food per major tick (the 0.1 is an inline magic number) until they hit `max` and rot. |
+| `appleAgeRate` | 1 | ratio or dimensionless factor | `src/sim/types.ts:173`, `src/sim/world.ts:615` | A dimensionless factor (not an energy amount): ripe nutrients gain `rate × 0.1` food per major tick (the 0.1 is an inline magic number) until they hit `max` and rot. |
 | Rot countdown (`rotLeft`) | 5 | major ticks | `src/sim/world.ts:623` | **Inline magic number.** Rotten nutrients vanish after 5 major ticks (5 seconds). |
 | `radius` | 7 | world units | `src/sim/world.ts:298` | **Inline magic number.** Drawn and pickup radius of a nutrient. |
 | Delivered fade (`deliverFadeTicks`) | 600 | ticks | `src/sim/world.ts:590` | **Inline magic number.** A delivered nutrient sticks to the colony/vacuole for 600 ticks (10 s) before fading. |
@@ -118,12 +118,12 @@ There is no separate "Gatherer" constant block; the values below are per-entity 
 
 ## World config (`SimConfig`, `src/sim/types.ts:167–177`)
 
-| Name | Default | Units | Controls |
-|---|---|---|---|
-| `worldWidth` | 6400 | world units | World size in world units; also feeds colony placement and the nutrient/gatherer caps. |
-| `worldHeight` | 4200 | world units | World size in world units. |
-| `colonyCount` | 5 | count | How many colonies start the simulation. |
-| `seed` | 0x51de01 | unitless | RNG seed for world generation. |
+| Name | Default | Units | Defined at | Controls |
+|---|---|---|---|---|
+| `worldWidth` | 6400 | world units | `src/sim/types.ts:168` | World size in world units; also feeds colony placement and the nutrient/gatherer caps. |
+| `worldHeight` | 4200 | world units | `src/sim/types.ts:169` | World size in world units. |
+| `colonyCount` | 5 | count | `src/sim/types.ts:170` | How many colonies start the simulation. |
+| `seed` | 0x51de01 | unitless | `src/sim/types.ts:175` | RNG seed for world generation. |
 
 ## Not present
 

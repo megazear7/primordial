@@ -29,31 +29,37 @@ Do every step. Paste the real output of each command into your reply. Never say 
 
 4. If the diff is empty, STOP. Tell the user the task appears to be already done. Do not open an empty PR.
 
-5. Commit only the expected files (list them explicitly, do not use `git add -A`):
+5. If any file under `docs/` changed, re-read each changed doc top to bottom and check:
+   - Every parameter row has units from the AGENTS.md list ("Documenting parameters") and the units match the description.
+   - No row contradicts itself or another row.
+   - `npm run check:docs` passes.
+   Fix problems before pushing.
+
+6. Commit only the expected files (list them explicitly, do not use `git add -A`):
    ```bash
    git add <file1> <file2>
    git commit -m "<Imperative summary of the change>"
    git push -u origin HEAD
    ```
 
-6. Open the PR against `main`:
+7. Open the PR against `main`:
    ```bash
    gh pr create --base main --title "<summary>" --body "<what changed, why, and how it was verified>"
    ```
    Note the PR number `<n>` it prints.
 
-7. Wait for every check to finish:
+8. Wait for every check to finish:
    ```bash
    gh pr checks <n> --watch
    ```
    If any check fails, load the `fix-failing-ci` skill and follow it. Repeat until all checks pass.
 
-8. Confirm the preview loads. Previews deploy a few minutes after checks pass; retry every 30 seconds for up to 10 minutes:
+9. Confirm the preview loads. Previews deploy a few minutes after checks pass; retry every 30 seconds for up to 10 minutes:
    ```bash
    curl -s -o /dev/null -w '%{http_code}\n' https://megazear7.github.io/primordial/pr-preview/pr-<n>/
    ```
    It must print `200`.
 
-9. Report: PR URL, list of changed files, `npm run verify` result, `gh pr checks` result, and the preview HTTP status. Report any failure honestly.
+10. Report: PR URL, list of changed files, `npm run verify` result, `gh pr checks` result, and the preview HTTP status. Report any failure honestly.
 
 Never merge the PR. The repository owner merges.
