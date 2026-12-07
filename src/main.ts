@@ -10,7 +10,11 @@ import { attachInput } from './render/input';
 import { chooseCausticResolution, chooseRenderResolution, currentDeviceProfile, loadQuality, QUALITY_PRESETS, saveQuality } from './render/quality';
 import type { QualityName } from './render/quality';
 import { Scene } from './render/scene';
+import { hitTest } from './render/selection';
+import type { Selectable } from './render/selection';
+import { mountStatPopUp } from './render/stat-popup';
 import { createTextures } from './render/textures';
+import { colonyRadius } from './sim/math';
 import { WaterFilter } from './render/water';
 import { loadWaterSettings, saveWaterSettings } from './render/water-settings';
 import { listenForAppUpdate } from './pwa';
@@ -90,6 +94,8 @@ async function boot(root: HTMLElement): Promise<void> {
   hud.setWaterSettings(waterSettings);
   hud.setPaused(state.paused);
   const drawGuide = createGuide(app, textures, hud.element);
+  let selectedEntity: Selectable | null = null;
+  const popUp = mountStatPopUp(document.body);
 
   const input = attachInput({
     canvas: app.canvas,
@@ -117,6 +123,42 @@ async function boot(root: HTMLElement): Promise<void> {
       camera.clamp(screenOf());
       camera.setViewport(screenOf());
       cameraTouched = false;
+    },
+    onTap: (x, y) => {
+      const screen = screenOf();
+      const populations = new Map<number, number>();
+      for (const gatherer of state.gatherers) {
+        if (!gatherer.alive) continue;
+        populations.set(gatherer.colonyId, (populations.get(gatherer.colonyId) ?? 0) + 1);
+      }
+      const targets = [
+        ...state.colonies
+          .filter((colony) => colony.alive)
+          .map((colony) => ({
+            entity: colony,
+            worldX: colony.x,
+            worldY: colony.y,
+            worldRadius: colonyRadius(populations.get(colony.id) ?? 0),
+          })),
+        ...state.gatherers
+          .filter((gatherer) => gatherer.alive)
+          .map((gatherer) => ({
+            entity: gatherer,
+            worldX: gatherer.x,
+            worldY: gatherer.y,
+            worldRadius: gatherer.radius,
+          })),
+      ];
+      const world = camera.screenToWorld(x, y, screen);
+      const hit = hitTest(targets, world.x, world.y, 24, camera.zoom);
+      if (hit && hit === selectedEntity) popUp.close();
+      else if (hit) popUp.select(hit);
+      else popUp.close();
+      selectedEntity = hit ?? null;
+    },
+    onEscape: () => {
+      popUp.close();
+      selectedEntity = null;
     },
   });
 
@@ -172,6 +214,7 @@ async function boot(root: HTMLElement): Promise<void> {
     hud.update(state, fps, layout);
     hud.drawMap(state, camera, screen);
     if (hud.isGuideOpen()) drawGuide((now / 1000) * motion);
+    popUp.sync(state, camera, screen, layout);
   });
 
   window.addEventListener('pagehide', () => input.destroy());

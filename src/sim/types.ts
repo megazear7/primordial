@@ -38,11 +38,41 @@ export interface Genes {
   villagerHeroism: number;
   villagerStrength: number;
   expansionRate: number;
+  /** Per-tick acceleration cap toward the colony's move destination (world units per tick²). */
+  colonyAgility: number;
+  /** How many vacuoles the colony may bud (count). */
+  maxVacuoles: number;
+  /** Extra effective population cap each vacuole grants (count). */
+  vacuolePopulationCredit: number;
+  /** Vacuole radius as a factor of the colony radius (multiplier). */
+  vacuoleSizeFactor: number;
+  /** Search radius floor: search = sensingBase + adventurousness × sensingScale (world units). */
+  sensingBase: number;
+  /** Search radius scale (world units). */
+  sensingScale: number;
+  /** Chance factor for long-haul foraging: adventurousness × longHaulFactor. */
+  longHaulFactor: number;
+  /** Wander distance floor: wanderMin + random × wanderRange (world units). */
+  wanderMin: number;
+  /** Wander distance range (world units). */
+  wanderRange: number;
+  /** Final multiplier applied to the gatherer spawn cost (multiplier). */
+  gathererCostFactor: number;
+  /** Distance hint used when a split colony searches for its destination (world units). */
+  splitSearchDistance: number;
+  /** Distance hint used when the colony searches where to bud a vacuole (world units). */
+  budSearchDistance: number;
+  /** Per-gene split-mutation spread: each gene scales by (1 + u × evolutionRate). */
+  evolutionRate: number;
+  /** Per-gatherer trait spread: each gatherer's trait is gene × (1 + u × individualVariation), u in [-1, 1]. */
+  individualVariation: number;
 }
 
 export interface ColonyState {
   id: number;
   parentId: number | null;
+  /** 0 for a starting colony; a split daughter gets parent.generation + 1. */
+  generation: number;
   x: number;
   y: number;
   vx: number;
@@ -63,6 +93,29 @@ export type GathererTask =
   | { type: 'return' }
   | { type: 'wander'; x: number; y: number };
 
+/**
+ * Per-gatherer behavior traits, set once at birth. Each trait is that colony gene clamped by
+ * `clamp_t(gene × (1 + u × colony.genes.individualVariation))` with a fresh u uniform in [-1, 1].
+ */
+export interface GathererTraits {
+  /** Top speed (world units per tick). */
+  villagerMaxSpeed: number;
+  /** Max acceleration (world units per tick²). */
+  villagerAgility: number;
+  /** Lifetime (ticks). */
+  maxAge: number;
+  /** Nutrient search radius floor (world units). */
+  sensingBase: number;
+  /** Nutrient search radius scale (world units). */
+  sensingScale: number;
+  /** Long-haul chance factor: adventurousness × longHaulFactor. */
+  longHaulFactor: number;
+  /** Wander distance floor (world units). */
+  wanderMin: number;
+  /** Wander distance range (world units). */
+  wanderRange: number;
+}
+
 export interface GathererState {
   id: number;
   colonyId: number;
@@ -72,6 +125,7 @@ export interface GathererState {
   vy: number;
   bornTick: number;
   deathTick: number;
+  traits: GathererTraits;
   radius: number;
   carryingId: number | null;
   task: GathererTask;
@@ -155,12 +209,23 @@ export const BASE_VILLAGER_AGILITY = 0.1;
 export const BASE_VILLAGER_AGGRESSIVENESS = 0.1;
 export const BASE_VILLAGER_HEROISM = 0.01;
 export const BASE_VILLAGER_STRENGTH = 7;
-export const MUTATION_RATE = 0.2;
+export const BASE_COLONY_AGILITY = 0.35;
+/** Stage-1 guard so one colony cannot paint the whole slide before conflict exists. */
+export const BASE_MAX_VACUOLES = 6;
+export const BASE_VACUOLE_POPULATION_CREDIT = 3;
+export const BASE_VACUOLE_SIZE_FACTOR = 0.82;
+export const BASE_SENSING_BASE = 280;
+export const BASE_SENSING_SCALE = 980;
+export const BASE_LONG_HAUL_FACTOR = 0.85;
+export const BASE_WANDER_MIN = 80;
+export const BASE_WANDER_RANGE = 220;
+export const BASE_GATHERER_COST_FACTOR = 0.8;
+export const BASE_SPLIT_SEARCH_DISTANCE = 460;
+export const BASE_BUD_SEARCH_DISTANCE = 150;
+export const BASE_EVOLUTION_RATE = 0.2;
 export const EXPANSION_RATE = 0.5;
 export const STARTING_VARIABILITY = 0.5;
-export const OUTPOST_POPULATION = 3;
-/** Stage-1 guard so one colony cannot paint the whole slide before conflict exists. */
-export const MAX_VACUOLES = 6;
+export const BASE_INDIVIDUAL_VARIATION = 0.1;
 /** Births pause above this so a long session stays near 60fps. */
 export const GATHERER_SAFETY_CAP = 500;
 

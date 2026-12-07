@@ -116,8 +116,10 @@ describe('primordial simulation', () => {
     state.nutrients = [nutrient];
     state.vacuoles = [];
     colony.food = 0;
-    colony.genes.villagerAgility = 0;
-    colony.genes.villagerMaxSpeed = 0;
+    for (const item of state.gatherers) {
+      item.traits.villagerAgility = 0;
+      item.traits.villagerMaxSpeed = 0;
+    }
     carrier.vx = carrier.vy = 0;
     carrier.carryingId = nutrient.id;
     carrier.task = { type: 'return' };
@@ -157,7 +159,7 @@ describe('primordial simulation', () => {
     state.gatherers = [carrier];
     state.nutrients = [nutrient];
     state.vacuoles = [];
-    colony.genes.villagerAgility = colony.genes.villagerMaxSpeed = 0;
+    carrier.traits.villagerAgility = carrier.traits.villagerMaxSpeed = 0;
     carrier.x = colony.x - 4;
     carrier.y = colony.y;
     carrier.vx = carrier.vy = 0;
@@ -207,7 +209,7 @@ describe('primordial simulation', () => {
     state.gatherers = [carrier];
     state.nutrients = [nutrient];
     state.vacuoles = [vacuole];
-    colony.genes.villagerAgility = colony.genes.villagerMaxSpeed = 0;
+    carrier.traits.villagerAgility = carrier.traits.villagerMaxSpeed = 0;
     carrier.x = vacuole.x;
     carrier.y = vacuole.y + vacuole.radius + carrier.radius;
     carrier.vx = carrier.vy = 0;
@@ -321,7 +323,7 @@ describe('primordial simulation', () => {
     state.nutrients = [nutrient];
     state.vacuoles = [{ id: 10000, colonyId: colony.id, x: colony.x + 200, y: colony.y, radius: 20, alive: true }];
     colony.food = 0;
-    colony.genes.villagerAgility = colony.genes.villagerMaxSpeed = 0;
+    gatherer.traits.villagerAgility = gatherer.traits.villagerMaxSpeed = 0;
     gatherer.x = colony.x + 200 + 20 + gatherer.radius;
     gatherer.y = colony.y;
     gatherer.vx = gatherer.vy = 0;
@@ -361,6 +363,20 @@ describe('primordial simulation', () => {
     expect(child).toBeTruthy();
     expect(state.gatherers.some((item) => item.colonyId === child!.id)).toBe(true);
     expect(villagerCost(colony.genes, 0)).toBeGreaterThan(5);
+  });
+
+  it('counts generations: starting colonies are 0 and a split daughter is parent + 1', () => {
+    const state = smallWorld(8);
+    for (const colony of state.colonies) expect(colony.generation).toBe(0);
+    const colony = state.colonies[0];
+    colony.genes.startingMaxPopulation = 2;
+    colony.genes.expansionRate = 0;
+    colony.food = 0;
+    for (let i = 0; i < 60; i++) stepWorld(state);
+    const child = state.colonies.find((item) => item.parentId === colony.id);
+    expect(child).toBeTruthy();
+    expect(child!.generation).toBe(1);
+    expect(colony.generation).toBe(0);
   });
 
   it('scales the nutrient pool with world area', () => {
