@@ -122,19 +122,46 @@ export function nutrientCap(state: SimState): number {
   return Math.round(clamp(raw, 40, 720));
 }
 
-function placeColonies(state: SimState): void {
+export function placeColonies(state: SimState): void {
   const { worldWidth: w, worldHeight: h, colonyCount } = state.config;
-  const margin = Math.min(520, w * 0.18, h * 0.18);
   const minSep = Math.min(780, w * 0.22, h * 0.28);
+  const left = w / 3;
+  const right = (w * 2) / 3;
+  const top = h / 3;
+  const bottom = (h * 2) / 3;
   for (let i = 0; i < colonyCount; i++) {
-    let x = w / 2;
-    let y = h / 2;
+    let x = (left + right) / 2;
+    let y = (top + bottom) / 2;
     if (i > 0) {
-      let placed = false;
-      for (let attempt = 0; attempt < 48 && !placed; attempt++) {
-        x = margin + randomOf(state) * (w - margin * 2);
-        y = margin + randomOf(state) * (h - margin * 2);
-        placed = state.colonies.every((colony) => distance(colony.x, colony.y, x, y) >= minSep);
+      let bestDist = 0;
+      let bestX = x;
+      let bestY = y;
+      for (let attempt = 0; attempt < 48; attempt++) {
+        const minX = left + 30;
+        const maxX = right - 30;
+        const minY = top + 30;
+        const maxY = bottom - 30;
+        const probeX = minX + randomOf(state) * (maxX - minX);
+        const probeY = minY + randomOf(state) * (maxY - minY);
+        let minDistToNeighbor = Infinity;
+        for (const other of state.colonies) {
+          const d = distance(probeX, probeY, other.x, other.y);
+          if (d < minDistToNeighbor) minDistToNeighbor = d;
+        }
+        if (minDistToNeighbor >= minSep) {
+          x = probeX;
+          y = probeY;
+          break;
+        }
+        if (minDistToNeighbor > bestDist) {
+          bestDist = minDistToNeighbor;
+          bestX = probeX;
+          bestY = probeY;
+        }
+      }
+      if (bestDist > 0) {
+        x = bestX;
+        y = bestY;
       }
     }
     const colony = makeColony(state, x, y, i);
