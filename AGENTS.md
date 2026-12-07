@@ -36,6 +36,13 @@ gh run view <run-id> --log-failed                 # read the failing log lines
 
 Fix the cause, run `npm run verify`, commit, push, and run `gh pr checks <n> --watch` again. Repeat until green.
 
+## Documenting parameters
+
+- Every parameter table in `docs/` must have a "Defined at" column, and every row must cite the definition as `path:line` (for example `src/sim/world.ts:197`). A range `path:start–end` is allowed only for multi-line definitions.
+- The Units column describes the value itself. Use one of: world units; world units per tick; world units per tick²; ticks; seconds; count; energy; probability (only for a chance in [0,1] that something happens per event or per time step); ratio or dimensionless factor (a multiplier); spread (a ± fractional range such as 0.2 meaning ±20%); condition (a boolean predicate such as `pop === 0`); unitless; unclear.
+- Never label a spread, a multiplier, or a predicate as a probability.
+- A row's units, value and description must agree with each other. Do not describe a row two contradictory ways.
+
 ## Project overview
 
 Primordial is a browser microbial colony simulation (a PWA) deployed to GitHub Pages.

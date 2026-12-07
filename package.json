@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "verify": "npm run typecheck && npm test && npm run build"
+    "check:docs": "node scripts/check-doc-citations.mjs",
+    "verify": "npm run typecheck && npm test && npm run build && npm run check:docs"
   },
   "dependencies": {
     "pixi.js": "^8.23.0"
