@@ -559,4 +559,74 @@ describe('primordial simulation', () => {
       expect(survivingPredators.length).toBeLessThan(1);
     });
   });
+  describe('colony placement in center cell', () => {
+    it('places all starting colonies in the center cell inset by their radius', () => {
+      for (const seed of [1, 42, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1500, 2000, 2500, 3000, 4000, 5000, 6000, 7000]) {
+        const state = smallWorld(seed);
+        const w = state.config.worldWidth;
+        const h = state.config.worldHeight;
+        const left = w / 3;
+        const right = (w * 2) / 3;
+        const top = h / 3;
+        const bottom = (h * 2) / 3;
+        for (const colony of state.colonies) {
+          const inset = colony.radius;
+          expect(colony.x).toBeGreaterThanOrEqual(left + inset);
+          expect(colony.x).toBeLessThanOrEqual(right - inset);
+          expect(colony.y).toBeGreaterThanOrEqual(top + inset);
+          expect(colony.y).toBeLessThanOrEqual(bottom - inset);
+        }
+      }
+    });
+    it('ensures no overlap between starting colonies', () => {
+      for (const seed of [1, 42, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1500, 2000, 2500, 3000, 4000, 5000, 6000, 7000]) {
+        const state = smallWorld(seed);
+        for (let i = 0; i < state.colonies.length; i++) {
+          for (let j = i + 1; j < state.colonies.length; j++) {
+            const d = distance(state.colonies[i].x, state.colonies[i].y, state.colonies[j].x, state.colonies[j].y);
+            const minRadius = Math.min(state.colonies[i].radius, state.colonies[j].radius);
+            const maxRadius = Math.max(state.colonies[i].radius, state.colonies[j].radius);
+            expect(d).toBeGreaterThanOrEqual(maxRadius + minRadius);
+          }
+        }
+      }
+    });
+    it('produces different positions across different seeds', () => {
+      const positions = new Map<number, { x: number; y: number }[]>();
+      for (const seed of [1, 42, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1500, 2000, 2500, 3000, 4000, 5000, 6000, 7000]) {
+        const state = smallWorld(seed);
+        const coords = state.colonies.map(c => ({ x: Math.round(c.x * 10) / 10, y: Math.round(c.y * 10) / 10 }));
+        positions.set(seed, coords);
+      }
+      const positionArrays = Array.from(positions.values());
+      for (let i = 0; i < positionArrays.length; i++) {
+        for (let j = i + 1; j < positionArrays.length; j++) {
+          const arr1 = positionArrays[i];
+          const arr2 = positionArrays[j];
+          const allEqual = arr1.every((pos, idx) => {
+            const other = arr2[idx];
+            return pos.x === other.x && pos.y === other.y;
+          });
+          expect(allEqual).toBe(false);
+        }
+      }
+    });
+    it('places first colony at center when colonyCount is 1', () => {
+      const state = createWorld({
+        seed: 42,
+        worldWidth: 1600,
+        worldHeight: 1200,
+        colonyCount: 1,
+        nutrientDensity: 0.45,
+        startingGatherers: 3,
+      });
+      expect(state.colonies).toHaveLength(1);
+      const w = state.config.worldWidth;
+      const h = state.config.worldHeight;
+      const centerX = (w / 3 + (w * 2) / 3) / 2;
+      const centerY = (h / 3 + (h * 2) / 3) / 2;
+      expect(state.colonies[0].x).toBeCloseTo(centerX, -1);
+      expect(state.colonies[0].y).toBeCloseTo(centerY, -1);
+    });
+  });
 });
