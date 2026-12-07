@@ -1,7 +1,7 @@
 import { clamp, colonyRadius, distance, steer } from './math';
 import { hslToRgb } from './math';
 import { randomOf } from './rng';
-import { mutateGenes, startingGenes } from './genes';
+import { mutateGenes, rollTraits, startingGenes } from './genes';
 import type {
   ColonyState,
   GathererState,
@@ -164,8 +164,8 @@ export function placeColonies(state: SimState): void {
     for (let g = 0; g < count; g++) {
       const angle = (g / Math.max(1, count)) * Math.PI * 2;
       const gatherer = makeGatherer(state, colony, colony.x + Math.cos(angle) * 54, colony.y + Math.sin(angle) * 42);
-      const life = colony.genes.maxAge * (0.42 + randomOf(state) * 0.58);
-      gatherer.bornTick = state.tick - Math.floor(colony.genes.maxAge - life);
+      const life = gatherer.traits.maxAge * (0.42 + randomOf(state) * 0.58);
+      gatherer.bornTick = state.tick - Math.floor(gatherer.traits.maxAge - life);
       gatherer.deathTick = state.tick + Math.floor(life);
       state.gatherers.push(gatherer);
     }
@@ -195,6 +195,7 @@ function makeColony(state: SimState, x: number, y: number, index: number): Colon
 }
 
 function makeGatherer(state: SimState, colony: ColonyState, x: number, y: number): GathererState {
+  const traits = rollTraits(state, colony.genes);
   return {
     id: nextId(state),
     colonyId: colony.id,
@@ -203,7 +204,8 @@ function makeGatherer(state: SimState, colony: ColonyState, x: number, y: number
     vx: 0,
     vy: 0,
     bornTick: state.tick,
-    deathTick: state.tick + Math.floor(colony.genes.maxAge),
+    deathTick: state.tick + Math.floor(traits.maxAge),
+    traits,
     radius: 10,
     carryingId: null,
     task: { type: 'wander', x, y },
@@ -285,8 +287,8 @@ function integrate(state: SimState, index: Index): void {
       gatherer,
       dest,
       { x: gatherer.vx, y: gatherer.vy },
-      colony.genes.villagerAgility,
-      colony.genes.villagerMaxSpeed,
+      gatherer.traits.villagerAgility,
+      gatherer.traits.villagerMaxSpeed,
     );
     gatherer.vx = velocity.x;
     gatherer.vy = velocity.y;
@@ -708,9 +710,10 @@ function findSpot(
 function assignTask(state: SimState, gatherer: GathererState, index: Index): void {
   if (gatherer.task.type === 'seek') releaseReservation(index, gatherer.task.nutrientId, gatherer.id);
   const colony = index.colonyById.get(gatherer.colonyId);
+  // Adventurousness stays a colony gene; longHaulFactor is the gatherer's own trait.
   const adventurous = colony ? colony.genes.adventurousness : 0.2;
-  const longHaul = randomOf(state) < adventurous * (colony ? colony.genes.longHaulFactor : 0.85);
-  const search = colony ? colony.genes.sensingBase + adventurous * colony.genes.sensingScale : 280 + adventurous * 980;
+  const longHaul = randomOf(state) < adventurous * gatherer.traits.longHaulFactor;
+  const search = gatherer.traits.sensingBase + adventurous * gatherer.traits.sensingScale;
   const nutrient = longHaul
     ? randomFreeNutrient(state, gatherer.id) ?? nearestFreeNutrient(index, gatherer.x, gatherer.y, search, gatherer.id)
     : nearestFreeNutrient(index, gatherer.x, gatherer.y, search, gatherer.id) ??
@@ -721,9 +724,7 @@ function assignTask(state: SimState, gatherer: GathererState, index: Index): voi
     return;
   }
   const angle = randomOf(state) * Math.PI * 2;
-  const wanderMin = colony ? colony.genes.wanderMin : 80;
-  const wanderRange = colony ? colony.genes.wanderRange : 220;
-  const dist = wanderMin + randomOf(state) * wanderRange;
+  const dist = gatherer.traits.wanderMin + randomOf(state) * gatherer.traits.wanderRange;
   const home = colony ?? gatherer;
   gatherer.task = {
     type: 'wander',

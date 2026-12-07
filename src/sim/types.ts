@@ -64,6 +64,8 @@ export interface Genes {
   budSearchDistance: number;
   /** Per-gene split-mutation spread: each gene scales by (1 + u × evolutionRate). */
   evolutionRate: number;
+  /** Per-gatherer trait spread: each gatherer's trait is gene × (1 + u × individualVariation), u in [-1, 1]. */
+  individualVariation: number;
 }
 
 export interface ColonyState {
@@ -89,6 +91,29 @@ export type GathererTask =
   | { type: 'return' }
   | { type: 'wander'; x: number; y: number };
 
+/**
+ * Per-gatherer behavior traits, set once at birth. Each trait is that colony gene clamped by
+ * `clamp_t(gene × (1 + u × colony.genes.individualVariation))` with a fresh u uniform in [-1, 1].
+ */
+export interface GathererTraits {
+  /** Top speed (world units per tick). */
+  villagerMaxSpeed: number;
+  /** Max acceleration (world units per tick²). */
+  villagerAgility: number;
+  /** Lifetime (ticks). */
+  maxAge: number;
+  /** Nutrient search radius floor (world units). */
+  sensingBase: number;
+  /** Nutrient search radius scale (world units). */
+  sensingScale: number;
+  /** Long-haul chance factor: adventurousness × longHaulFactor. */
+  longHaulFactor: number;
+  /** Wander distance floor (world units). */
+  wanderMin: number;
+  /** Wander distance range (world units). */
+  wanderRange: number;
+}
+
 export interface GathererState {
   id: number;
   colonyId: number;
@@ -98,6 +123,7 @@ export interface GathererState {
   vy: number;
   bornTick: number;
   deathTick: number;
+  traits: GathererTraits;
   radius: number;
   carryingId: number | null;
   task: GathererTask;
@@ -197,6 +223,7 @@ export const BASE_BUD_SEARCH_DISTANCE = 150;
 export const BASE_EVOLUTION_RATE = 0.2;
 export const EXPANSION_RATE = 0.5;
 export const STARTING_VARIABILITY = 0.5;
+export const BASE_INDIVIDUAL_VARIATION = 0.1;
 /** Births pause above this so a long session stays near 60fps. */
 export const GATHERER_SAFETY_CAP = 500;
 

@@ -1,7 +1,8 @@
 import { randomOf } from './rng';
-import type { SimState } from './types';
+import type { GathererTraits, SimState } from './types';
 import {
   BASE_ADVENTUROUSNESS,
+  BASE_INDIVIDUAL_VARIATION,
   BASE_BUD_SEARCH_DISTANCE,
   BASE_COLONY_AGILITY,
   BASE_EVOLUTION_RATE,
@@ -27,7 +28,7 @@ import {
 } from './types';
 import type { Genes } from './types';
 
-type GeneKey = keyof Genes;
+export type GeneKey = keyof Genes;
 
 const BASE_VALUES: Record<GeneKey, number> = {
   adventurousness: BASE_ADVENTUROUSNESS,
@@ -53,6 +54,7 @@ const BASE_VALUES: Record<GeneKey, number> = {
   splitSearchDistance: BASE_SPLIT_SEARCH_DISTANCE,
   budSearchDistance: BASE_BUD_SEARCH_DISTANCE,
   evolutionRate: BASE_EVOLUTION_RATE,
+  individualVariation: BASE_INDIVIDUAL_VARIATION,
 };
 
 /** Per-gene hard clamps. Integer genes are rounded before being clamped. */
@@ -80,6 +82,7 @@ const GENE_RANGES: Record<GeneKey, { min: number; max: number; integer: boolean 
   splitSearchDistance: { min: 230, max: 920, integer: false },
   budSearchDistance: { min: 75, max: 300, integer: false },
   evolutionRate: { min: 0.02, max: 0.6, integer: false },
+  individualVariation: { min: 0, max: 0.3, integer: false },
 };
 
 const GENE_KEYS = Object.keys(GENE_RANGES) as GeneKey[];
@@ -126,4 +129,28 @@ export function mutateGenes(state: SimState, parent: Genes, boostExpansion: bool
 
 function signedDraw(state: SimState): number {
   return randomOf(state) * 2 - 1;
+}
+
+/** Traits each gatherer reads per-gatherer: movement, sensing, targeting, wander, and aging. */
+export const TRAIT_NAMES = [
+  'villagerMaxSpeed',
+  'villagerAgility',
+  'maxAge',
+  'sensingBase',
+  'sensingScale',
+  'longHaulFactor',
+  'wanderMin',
+  'wanderRange',
+] as const satisfies readonly GeneKey[];
+
+/**
+ * A gatherer's own traits, set once at birth. Each trait is its colony gene clamped after scaling by
+ * (1 + u × colony.individualVariation), with a fresh u uniform in [-1, 1] from the seeded RNG.
+ */
+export function rollTraits(state: SimState, genes: Genes): GathererTraits {
+  const traits = {} as GathererTraits;
+  for (const key of TRAIT_NAMES) {
+    traits[key] = clampGene(key, genes[key] * (1 + signedDraw(state) * genes.individualVariation));
+  }
+  return traits;
 }
