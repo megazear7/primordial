@@ -1,5 +1,7 @@
 import type { LayoutMode } from '../layout';
 import type { Camera, ScreenSize } from './camera';
+import type { Selectable } from './selection';
+import { TapDetector } from './tap';
 
 export interface InputController {
   update(dt: number): void;
@@ -21,6 +23,8 @@ export interface InputOptions {
   onUser: () => void;
   onTogglePause: () => void;
   onResetCamera: () => void;
+  onTap?: (x: number, y: number) => void;
+  onEscape?: () => void;
 }
 
 export function attachInput(options: InputOptions): InputController {
@@ -29,6 +33,7 @@ export function attachInput(options: InputOptions): InputController {
   const pointers = new Map<number, { x: number; y: number }>();
   let pinch: { dist: number; midX: number; midY: number } | null = null;
   let heldFor = 0;
+  const tap = new TapDetector(() => performance.now());
 
   const local = (clientX: number, clientY: number) => {
     const rect = canvas.getBoundingClientRect();
@@ -47,9 +52,13 @@ export function attachInput(options: InputOptions): InputController {
 
   const onPointerDown = (event: PointerEvent) => {
     canvas.focus({ preventScroll: true });
-    pointers.set(event.pointerId, local(event.clientX, event.clientY));
+    const point = local(event.clientX, event.clientY);
+    const first = pointers.size === 0;
+    pointers.set(event.pointerId, point);
     canvas.setPointerCapture(event.pointerId);
     pinch = pinchFromPointers();
+    if (first) tap.push({ kind: 'down', x: point.x, y: point.y });
+    else tap.push({ kind: 'extra' });
     options.onUser();
   };
 
@@ -58,6 +67,7 @@ export function attachInput(options: InputOptions): InputController {
     if (!previous) return;
     const next = local(event.clientX, event.clientY);
     pointers.set(event.pointerId, next);
+    tap.push({ kind: 'move', x: next.x, y: next.y });
     const screen = options.getScreen();
     if (pointers.size >= 2) {
       const now = pinchFromPointers();
@@ -74,8 +84,12 @@ export function attachInput(options: InputOptions): InputController {
   };
 
   const endPointer = (event: PointerEvent) => {
+    const wasPressed = pointers.has(event.pointerId);
     pointers.delete(event.pointerId);
     pinch = pinchFromPointers();
+    if (!wasPressed || pointers.size > 0 || !options.onTap) return;
+    const point = local(event.clientX, event.clientY);
+    if (tap.push({ kind: 'up', x: point.x, y: point.y })) options.onTap(point.x, point.y);
   };
 
   const onWheel = (event: WheelEvent) => {
@@ -136,7 +150,10 @@ export function attachInput(options: InputOptions): InputController {
       options.onFocusSlide();
       return;
     }
-    if (isBackKey(event)) event.preventDefault();
+    if (isBackKey(event)) {
+      event.preventDefault();
+      options.onEscape?.();
+    }
     if (arrow && options.isMinimapFocused() && arrow.y < 0 && arrow.x === 0) {
       event.preventDefault();
       options.onFocusMenu();

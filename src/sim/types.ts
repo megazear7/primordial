@@ -71,6 +71,8 @@ export interface Genes {
 export interface ColonyState {
   id: number;
   parentId: number | null;
+  /** 0 for a starting colony; a split daughter gets parent.generation + 1. */
+  generation: number;
   x: number;
   y: number;
   vx: number;

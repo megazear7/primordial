@@ -39,6 +39,7 @@ The same build serves phones, tablets, desktops, and televisions.
 | Input | Action |
 | --- | --- |
 | One finger or mouse drag | Pan |
+| Tap or click a colony or gatherer | Open its statistics pop-up; tap empty space, the same entity again, or press Escape to close it |
 | Pinch, mouse wheel, or trackpad scroll | Zoom toward the pointer |
 | Arrow keys or WASD | Pan (hold to accelerate) |
 | `+` / `−`, numpad, Page Up / Page Down, channel or media skip keys | Zoom toward the center |
@@ -51,6 +52,8 @@ The same build serves phones, tablets, desktops, and televisions.
 
 Quality is Low, Medium, or High. The first visit picks a default from screen size, pixel ratio, memory, and CPU count, and remembers a manual choice in `localStorage`. The slide always draws at the screen's full pixel density, so creatures, edges, and text stay crisp on phones, tablets, and high-DPI displays. Quality only lowers the resolution of the costly caustic light web, which is smoothly upscaled; a 4K television starts on Medium so the caustics are not a full 8-megapixel shader unless you ask for High.
 The corner menu also contains live statistics and a field guide. The minimap shows colonies, their membrane territories and vacuoles, and the current viewport, but not individual gatherers or nutrients.
+
+Tapping or clicking a colony or gatherer opens a statistics pop-up beside it: colony genes, gatherer traits, and live counters such as population, food, age, and generation. It follows the entity, clamps itself inside the viewport, scrolls when content is tall, and never pauses the simulation. Close it by tapping empty space, tapping the same entity again, or pressing Escape.
 
 Open **Water settings** from the menu to tune the strength, scale, and speed of each water effect. Changes apply immediately and are remembered locally where storage is available. For a TV remote without Tab, enable **TV arrow navigation**: up/down move between controls and left/right adjust sliders. Turn it off to restore normal four-arrow slider adjustment. **Restore defaults** resets all values to 1; **Copy JSON** copies the current settings (or displays them for manual copying if clipboard access is unavailable). **Water-only view** hides the simulation to make tuning easier; use **Show simulation** in settings or **Exit water-only view** beside the menu to return, even after closing the panel. Reduced-motion preferences and graphics quality still apply.
 

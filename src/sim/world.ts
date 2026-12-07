@@ -178,6 +178,7 @@ function makeColony(state: SimState, x: number, y: number, index: number): Colon
   return {
     id: nextId(state),
     parentId: null,
+    generation: 0,
     x,
     y,
     vx: 0,
@@ -659,6 +660,7 @@ function budVacuole(state: SimState, colony: ColonyState, index: Index): boolean
 function splitColony(state: SimState, colony: ColonyState, index: Index): void {
   const child = makeColony(state, colony.x, colony.y, state.colonies.length + 3);
   child.parentId = colony.id;
+  child.generation = colony.generation + 1;
   child.r = clamp(colony.r + (randomOf(state) * 2 - 1) * 42, 40, 255);
   child.g = clamp(colony.g + (randomOf(state) * 2 - 1) * 42, 40, 255);
   child.b = clamp(colony.b + (randomOf(state) * 2 - 1) * 42, 40, 255);

@@ -365,6 +365,20 @@ describe('primordial simulation', () => {
     expect(villagerCost(colony.genes, 0)).toBeGreaterThan(5);
   });
 
+  it('counts generations: starting colonies are 0 and a split daughter is parent + 1', () => {
+    const state = smallWorld(8);
+    for (const colony of state.colonies) expect(colony.generation).toBe(0);
+    const colony = state.colonies[0];
+    colony.genes.startingMaxPopulation = 2;
+    colony.genes.expansionRate = 0;
+    colony.food = 0;
+    for (let i = 0; i < 60; i++) stepWorld(state);
+    const child = state.colonies.find((item) => item.parentId === colony.id);
+    expect(child).toBeTruthy();
+    expect(child!.generation).toBe(1);
+    expect(colony.generation).toBe(0);
+  });
+
   it('scales the nutrient pool with world area', () => {
     const state = createWorld();
     expect(state.colonies).toHaveLength(5);

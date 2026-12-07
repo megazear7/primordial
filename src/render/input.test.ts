@@ -40,4 +40,29 @@ describe('menu input', () => {
     expect(onCloseMenu).toHaveBeenCalledOnce();
     controller.destroy();
   });
+
+  it('calls Escape back only when the menu is not focused', () => {
+    class Input { type = 'range'; }
+    class TextArea {}
+    const events = new Map<string, EventListener>();
+    vi.stubGlobal('HTMLInputElement', Input);
+    vi.stubGlobal('HTMLTextAreaElement', TextArea);
+    vi.stubGlobal('window', {
+      addEventListener: (name: string, callback: EventListener) => events.set(name, callback),
+      removeEventListener: vi.fn(),
+    });
+    const canvas = { addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as HTMLCanvasElement;
+    const onEscape = vi.fn();
+    const controller = attachInput({
+      canvas, camera: new Camera(100, 100), getScreen: () => ({ w: 100, h: 100 }),
+      getLayout: () => 'tv', isMenuFocused: () => false, isMinimapFocused: () => false,
+      onMenuArrow: vi.fn(), onOpenMenu: vi.fn(), onFocusMenu: vi.fn(), onCloseMenu: vi.fn(),
+      onFocusSlide: vi.fn(), onUser: vi.fn(), onTogglePause: vi.fn(), onResetCamera: vi.fn(),
+      onEscape,
+    });
+    const send = () => events.get('keydown')!({ code: 'Escape', key: 'Escape', target: {}, preventDefault: vi.fn() } as unknown as Event);
+    send();
+    expect(onEscape).toHaveBeenCalledOnce();
+    controller.destroy();
+  });
 });
